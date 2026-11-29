@@ -131,7 +131,7 @@ function Live({ circle, site, sites }: { circle: Circle; site: Site; sites: Site
         </Text>
         {summary.isRefetchError ? (
           <Text role="bodySmall" color="orange">
-            {`Couldn’t refresh: ${summary.error?.message ?? 'no connection'}. Showing the last data.`}
+            {`Couldn’t refresh: ${(summary.error?.message ?? 'no connection').replace(/\.$/, '')}. Showing the last data.`}
           </Text>
         ) : null}
       </Card>

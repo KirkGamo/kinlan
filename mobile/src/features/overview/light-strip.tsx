@@ -183,7 +183,7 @@ function Lamp({ index, light, onPress }: { index: number; light: Light; onPress:
           </Animated.View>
         )}
       </View>
-      <Text role="silk" color="text2" align="center" numberOfLines={1}>
+      <Text role="silk" color="text2" align="center" numberOfLines={1} fit>
         {layer.name}
       </Text>
       <Text role="labelSmall" color={unlit ? 'text2' : 'text'} align="center" numberOfLines={2} tabular>
