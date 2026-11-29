@@ -318,11 +318,24 @@ function History({ runs }: { runs: Command[] }) {
         const r = c.result as DiagnoseResult | null;
         const root = r?.root_cause_step;
         return (
-          <View key={c.id} style={styles.history}>
-            <Text role="body" tabular>
-              {c.finished_at ? `${day(c.finished_at)}` : '—'}
-            </Text>
-            <StatusChip tone={root ? 'down' : 'ok'} label={root ? `Failed at ${RUNGS[root - 1]}` : 'All good'} />
+          // A list row like the rest of the app: what happened, then when; the chip says it in one
+          // word and sits in a centred slot (the chip aligns itself to the top of a column).
+          <View
+            key={c.id}
+            style={styles.history}
+            accessible
+            accessibilityLabel={`${c.finished_at ? day(c.finished_at) : 'Unknown time'}: ${root ? `failed at ${RUNGS[root - 1]}` : 'all six checks passed'}`}>
+            <View style={styles.historyText}>
+              <Text role="title" numberOfLines={1}>
+                {root ? `Failed at ${RUNGS[root - 1]}` : 'All six passed'}
+              </Text>
+              <Text role="bodySmall" color="text2" tabular>
+                {c.finished_at ? day(c.finished_at) : '—'}
+              </Text>
+            </View>
+            <View style={styles.historyChip}>
+              <StatusChip tone={root ? 'down' : 'ok'} label={root ? 'Failed' : 'Healthy'} />
+            </View>
           </View>
         );
       })}
@@ -394,7 +407,11 @@ const styles = StyleSheet.create({
     gap: space.s3,
     backgroundColor: colors.card,
     borderRadius: radius.row,
+    borderCurve: 'continuous',
     paddingHorizontal: space.s4,
-    minHeight: 56,
+    paddingVertical: space.s3,
+    minHeight: size.row,
   },
+  historyText: { flex: 1, gap: 2 },
+  historyChip: { justifyContent: 'center' },
 });
