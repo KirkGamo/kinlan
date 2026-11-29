@@ -1,5 +1,5 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Pressable, RefreshControl, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 
@@ -112,13 +112,25 @@ function Live({ circle, site, sites, canManage }: { circle: Circle; site: Site; 
   if (asked && asked !== handled) {
     setHandled(asked);
     setSelected(asked);
+  } else if (!asked && handled) {
+    setHandled(undefined); // the link was cleared, so the same device can be linked again
   }
   const filterRequest = askedFilter && FILTERS.some((f) => f.key === askedFilter) ? `${askedFilter}-${at ?? ''}` : undefined;
   const [handledFilter, setHandledFilter] = useState<string | undefined>(undefined);
   if (filterRequest && filterRequest !== handledFilter) {
     setHandledFilter(filterRequest);
     setFilter(askedFilter as Filter);
+  } else if (!filterRequest && handledFilter) {
+    setHandledFilter(undefined);
   }
+  // Once applied, clear the link: switching site remounts this screen (key={site.id}), and a
+  // param left behind would open the old site's device sheet under the new site.
+  useEffect(() => {
+    if (asked) router.setParams({ device: undefined });
+  }, [asked]);
+  useEffect(() => {
+    if (askedFilter || at) router.setParams({ filter: undefined, at: undefined });
+  }, [askedFilter, at]);
   const [refreshing, setRefreshing] = useState(false);
   // Selecting new devices to review together (null: not selecting).
   const [picking, setPicking] = useState<Set<string> | null>(null);

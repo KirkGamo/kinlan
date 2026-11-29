@@ -1,5 +1,5 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Pressable, RefreshControl, StyleSheet, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 
@@ -61,6 +61,12 @@ function Live({ circle, site, sites }: { circle: Circle; site: Site; sites: Site
   }
 
   const s = summary.data;
+  // Once the summary is in, the light link has been applied (or nothing was failing): clear it,
+  // since switching site remounts this screen and would open the old site's sheet again.
+  const ready = s !== undefined;
+  useEffect(() => {
+    if (ready && (askedLight || at)) router.setParams({ light: undefined, at: undefined });
+  }, [ready, askedLight, at]);
   const staleNow = s ? isStale(s, now) : false;
   // While the agent is offline the online counts are old, so only the total is shown.
   const sub = !s
