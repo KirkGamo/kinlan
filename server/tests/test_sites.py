@@ -285,3 +285,25 @@ def test_another_circles_sites_look_like_they_do_not_exist(client, ana, eve):
         r = getattr(client, method)(f"{API}/circles/{circle}/sites", **kwargs)
         assert r.status_code == 404 and r.json()["error"]["code"] == "circle_not_found"
     assert client.get(f"{API}/sites/{site}", headers=ana.h).json()["name"] == "Home"
+
+
+def test_only_measured_outages_lower_the_grade(client, ana):
+    """The server only sees the agent go quiet (a laptop away, a PC asleep): that isn't the
+    internet going down, and a real outage is already counted from the agent's own record."""
+    site = make_site(client, ana, circle_with(client, ana)).json()["id"]
+    now = datetime.now(UTC)
+    with get_session_factory()() as db:
+        for hours in (3, 6):
+            db.add(
+                Outage(
+                    site_id=site,
+                    started_at=now - timedelta(hours=hours),
+                    ended_at=now - timedelta(hours=hours) + timedelta(minutes=40),
+                    detected_by="server",
+                    cause="unknown",
+                )
+            )
+        db.commit()
+    s = client.get(f"{API}/sites/{site}/summary", headers=ana.h).json()
+    assert "outages" not in {d["factor"] for d in s["deductions"]}
+    assert (s["score"], s["grade"]) == (100, "A")
