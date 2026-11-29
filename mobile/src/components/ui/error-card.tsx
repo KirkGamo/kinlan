@@ -11,7 +11,7 @@ export function ErrorCard({ message, onRetry }: { message: string; onRetry: () =
       <Text role="body" color="text2">
         {message}
       </Text>
-      <Button label="Try again" variant="ghost" onPress={onRetry} />
+      <Button label="Try again" variant="tinted" onPress={onRetry} />
     </Card>
   );
 }

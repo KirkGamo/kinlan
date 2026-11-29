@@ -1,11 +1,12 @@
 import { StyleSheet, View } from 'react-native';
 
-import { colors, space } from '@/theme';
+import { makeStyles, space } from '@/theme';
 
 import { Text } from './text';
 
 /** Label-value facts in a sheet (prototype): one top hairline, label left, bold value right. */
 export function Facts({ rows }: { rows: [label: string, value: string][] }) {
+  const styles = useStyles();
   return (
     <View style={styles.facts}>
       {rows.map(([label, value]) => (
@@ -24,8 +25,8 @@ export function Facts({ rows }: { rows: [label: string, value: string][] }) {
   );
 }
 
-const styles = StyleSheet.create({
-  facts: { gap: space.s2, paddingTop: space.s4, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+const useStyles = makeStyles(({ colors }) => ({
+  facts: { gap: space.s2, paddingTop: space.s4, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.separator },
   row: { flexDirection: 'row', alignItems: 'flex-start', gap: space.s4 },
   value: { flex: 1 },
-});
+}));
