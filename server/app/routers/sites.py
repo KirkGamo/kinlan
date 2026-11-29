@@ -20,6 +20,7 @@ from app.models import (
     AlertSettings,
     Command,
     CommandStatus,
+    DetectedBy,
     Device,
     Outage,
     PairingCode,
@@ -126,8 +127,15 @@ def health_inputs(db: DB, site_id: uuid.UUID, now: datetime) -> tuple[HealthInpu
             PingSample.ts >= since,
         )
     ).one()
+    # Only outages the agent measured: when the agent merely went quiet (a laptop away, a PC
+    # asleep, a power cut) nobody knows whether the internet was down, and a real outage is
+    # already counted from the agent's own record of it (critique for #96: "went down 14 times").
     outages = db.scalar(
-        select(func.count()).where(Outage.site_id == site_id, Outage.started_at >= since)
+        select(func.count()).where(
+            Outage.site_id == site_id,
+            Outage.started_at >= since,
+            Outage.detected_by == DetectedBy.agent,
+        )
     )
     needs_review = db.scalar(
         select(func.count()).where(
