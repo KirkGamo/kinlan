@@ -218,3 +218,44 @@ def test_owner_set_tells_shared_from_not_yet_answered(client, ana, agent, home):
     assert listed["owner_set"] is True
     renamed = client.patch(url, json={"custom_name": "Hall phone"}, headers=ana.h).json()
     assert renamed["owner_set"] is True  # other edits keep the answer
+
+
+LAPTOP = ("3c:2a:f4:00:00:04", "192.168.1.40", "LAPTOP-02", "Hon Hai")
+
+
+def test_several_new_devices_are_reviewed_in_one_request(client, ana, agent, home):
+    """Home's 37 new devices took a sheet each (#96): trust them, or say they're shared, at once."""
+    ids = seeded(client, agent)
+    net = {"gateway": "192.168.1.1"}
+    ingest(client, agent, netinfo=net, devices=scan(ROUTER, PC, PHONE, LAPTOP))
+    with get_session_factory()() as db:
+        laptop = str(db.scalar(select(Device.id).where(Device.mac == LAPTOP[0])))
+    new = [ids[PHONE[0]], laptop]
+    url = f"{API}/sites/{home['id']}/devices/review"
+    body = {"device_ids": new, "trusted": True, "owner_user_id": None}
+    r = client.post(url, json=body, headers=ana.h)
+    assert r.status_code == 200 and r.json() == {"updated": 2}
+    assert devices(client, ana, home["id"], "?status=review") == []
+    for d in (client.get(f"{API}/devices/{i}", headers=ana.h).json() for i in new):
+        assert d["trusted"] and d["owner"] is None and d["owner_set"] is True
+    with get_session_factory()() as db:
+        open_new = db.scalars(
+            select(Alert).where(Alert.type == "new_device", Alert.resolved_at.is_(None))
+        ).all()
+        assert open_new == []
+
+
+def test_reviewing_devices_from_another_site_or_circle_is_refused(client, ana, eve, agent, home):
+    ids = seeded(client, agent)
+    url = f"{API}/sites/{home['id']}/devices/review"
+    made_up = "00000000-0000-4000-8000-000000000000"
+    phone = ids[PHONE[0]]
+    r = client.post(url, json={"device_ids": [phone, made_up], "trusted": True}, headers=ana.h)
+    assert r.status_code == 404 and r.json()["error"]["code"] == "device_not_found"
+    assert not client.get(f"{API}/devices/{ids[PHONE[0]]}", headers=ana.h).json()["trusted"]
+    client.post(f"{API}/circles", json={"name": "Eve's"}, headers=eve.h)
+    r = client.post(url, json={"device_ids": [ids[PHONE[0]]], "trusted": True}, headers=eve.h)
+    assert r.status_code == 404 and r.json()["error"]["code"] == "site_not_found"
+    r = client.post(url, json={"device_ids": [phone], "owner_user_id": eve.id}, headers=ana.h)
+    assert r.status_code == 400 and r.json()["error"]["code"] == "owner_not_member"
+    assert client.post(url, json={"device_ids": []}, headers=ana.h).status_code == 400
