@@ -23,6 +23,12 @@ export function chip(d: Device, stale = false): { tone: ChipTone; label: string 
   return d.online ? { tone: 'ok', label: 'Healthy' } : { tone: 'neutral', label: 'Offline' }; // prototype wording
 }
 
+/** Online or not, said separately from "New" (the sheet shows both). */
+export function presence(d: Device, stale = false): { tone: ChipTone; label: string } {
+  if (stale) return { tone: 'neutral', label: 'Unknown' };
+  return d.online ? { tone: 'ok', label: 'Online' } : { tone: 'neutral', label: 'Offline' };
+}
+
 /** "Apple · 192.168.1.23", leaving out what isn't known. */
 export function facts(d: Device): string {
   return [d.is_agent ? 'This PC, runs the agent' : null, d.vendor, d.ip].filter(Boolean).join(' · ') || d.mac;

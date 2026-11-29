@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Pressable, StyleSheet, View } from 'react-native';
+import Svg, { Path } from 'react-native-svg';
 
 import {
   PING_COUNT,
@@ -12,13 +13,13 @@ import {
   type PingTest,
 } from '@/api/devices';
 import type { DeviceType, Member } from '@/api/overview';
-import { Button, Chips, Facts, Loader, Sheet, StatusChip, Text, TextField } from '@/components/ui';
+import { Button, Chips, decorative, Facts, Loader, Sheet, StatusChip, Text, TextField } from '@/components/ui';
 import { day, ms } from '@/features/overview/model';
 import { haptics } from '@/haptics';
-import { colors, radius, size, space } from '@/theme';
+import { colors, radius, size, space, touch } from '@/theme';
 
 import { ICON_PATHS, TYPE_LABEL } from './icons';
-import { chip, isPrivateAddress } from './model';
+import { chip, isPrivateAddress, presence } from './model';
 import { PortCheck, portAdvice } from './port-check';
 
 const TYPES = (Object.keys(TYPE_LABEL) as DeviceType[]).map((key) => ({ key, label: TYPE_LABEL[key] }));
@@ -49,6 +50,8 @@ export function DeviceSheet({
   const device = useDevice(deviceId, siteId);
   const d = device.data;
   const st = d ? chip(d, stale) : null;
+  // "New" replaces the online state in the list; the sheet says both (critique, #96).
+  const here = d && st?.label === 'New' ? presence(d, stale) : null;
   return (
     <Sheet
       open={deviceId != null}
@@ -59,6 +62,7 @@ export function DeviceSheet({
         d && st ? (
           <>
             <StatusChip tone={st.tone} label={st.label} />
+            {here ? <StatusChip tone={here.tone} label={here.label} /> : null}
             {d.trusted ? <StatusChip tone="ok" label="Trusted" /> : null}
             <Text role="bodySmall" color="text2">
               {TYPE_LABEL[d.device_type]}
@@ -114,7 +118,16 @@ function Body({
     ...members.map((m) => ({ key: m.user_id, label: m.display_name })),
     { key: SHARED, label: 'Shared' },
   ];
-  const whose = d.owner?.user_id ?? SHARED;
+  // No owner means Shared only once someone said so; before that nothing is chosen.
+  const whose = d.owner?.user_id ?? (d.owner_set ? SHARED : null);
+  const [portsOpen, setPortsOpen] = useState(d.risky_ports.some((p) => !p.info));
+  const [nameOpen, setNameOpen] = useState(false);
+  const risky = d.risky_ports.filter((p) => !p.info).length;
+  const portsValue = risky
+    ? `${risky} risky ${risky === 1 ? 'service' : 'services'} open`
+    : d.risky_ports.length
+      ? 'Web admin page open'
+      : 'None found in the daily check';
   const renamed = name.trim() !== (d.custom_name ?? '');
 
   return (
@@ -136,7 +149,7 @@ function Body({
           ['IP address', d.ip ?? 'Unknown'],
           ['Hardware address', d.mac],
           ['First seen', day(d.first_seen_at)],
-          ['Last seen', day(d.last_seen_at)],
+          ['Last seen', d.online && !stale ? 'Now' : day(d.last_seen_at)],
         ]}
       />
 
@@ -144,16 +157,23 @@ function Body({
         Whose is this?
       </Text>
       {canManage ? (
-        <Chips
-          label="Whose is this?"
-          variant="outline"
-          options={owners}
-          value={whose}
-          disabled={update.isPending}
-          onChange={(key) => update.mutate({ owner_user_id: key === SHARED ? null : key })}
-        />
+        <>
+          <Chips
+            label="Whose is this?"
+            variant="outline"
+            options={owners}
+            value={whose}
+            disabled={update.isPending}
+            onChange={(key) => update.mutate({ owner_user_id: key === SHARED ? null : key })}
+          />
+          {whose == null ? (
+            <Text role="bodySmall" color="text2">
+              Nobody has said yet. Pick a person, or Shared.
+            </Text>
+          ) : null}
+        </>
       ) : (
-        <Text role="body">{d.owner?.display_name ?? 'Shared'}</Text>
+        <Text role="body">{d.owner?.display_name ?? (d.owner_set ? 'Shared' : 'Nobody has said yet')}</Text>
       )}
 
       {/* The two actions side by side, high enough to reach without scrolling. */}
@@ -195,37 +215,41 @@ function Body({
       <PingHistory deviceId={d.id} running={ping.running} />
 
       {canManage || d.risky_ports.length ? (
-        <Text role="silk" color="text2">
-          Open ports
-        </Text>
-      ) : null}
-      {partial && d.open_risky_ports > 0 ? (
-        <Loader label="Loading open ports" />
-      ) : (
-        d.risky_ports.map((p) => (
-          <View key={p.port} style={styles.port}>
-            {/* A web admin page is information, not a warning (server app/ports.py). */}
-            <StatusChip tone={p.info ? 'neutral' : 'new'} label={p.info ? `Web admin page · port ${p.port}` : `${p.service} · port ${p.port}`} />
-            <Text role="body" color="text2">
-              {portAdvice(p.port, p.service)}
-            </Text>
-          </View>
-        ))
-      )}
-      {canManage ? (
-        <PortCheck
-          siteId={siteId}
-          deviceId={d.id}
-          disabled={!d.ip || stale}
-          why={stale ? 'Port checks run from the agent, which is offline right now.' : !d.ip ? 'This device has no known address yet.' : undefined}
-        />
+        <Fold
+          title="Open ports"
+          value={partial && d.open_risky_ports > 0 ? 'Loading…' : portsValue}
+          open={portsOpen}
+          onToggle={() => setPortsOpen(!portsOpen)}>
+          {partial && d.open_risky_ports > 0 ? (
+            <Loader label="Loading open ports" />
+          ) : (
+            d.risky_ports.map((p) => (
+              <View key={p.port} style={styles.port}>
+                {/* A web admin page is information, not a warning (server app/ports.py). */}
+                <StatusChip tone={p.info ? 'neutral' : 'new'} label={p.info ? `Web admin page · port ${p.port}` : `${p.service} · port ${p.port}`} />
+                <Text role="body" color="text2">
+                  {portAdvice(p.port, p.service)}
+                </Text>
+              </View>
+            ))
+          )}
+          {canManage ? (
+            <PortCheck
+              siteId={siteId}
+              deviceId={d.id}
+              disabled={!d.ip || stale}
+              why={stale ? 'Port checks run from the agent, which is offline right now.' : !d.ip ? 'This device has no known address yet.' : undefined}
+            />
+          ) : null}
+        </Fold>
       ) : null}
 
       {canManage ? (
-        <>
-          <Text role="silk" color="text2">
-            Name and type
-          </Text>
+        <Fold
+          title="Name and type"
+          value={`${TYPE_LABEL[d.device_type]} · ${d.custom_name ? 'renamed in KinLAN' : 'the name it reports'}`}
+          open={nameOpen}
+          onToggle={() => setNameOpen(!nameOpen)}>
           <TextField
             label="Name"
             value={name}
@@ -246,9 +270,49 @@ function Body({
             disabled={update.isPending}
             onChange={(key) => update.mutate({ device_type: key })}
           />
-        </>
+        </Fold>
       ) : null}
     </>
+  );
+}
+
+/**
+ * A section that rarely needs changing, folded to one row with its current value; opens in place.
+ * (Critique, #96: the sheet asked for everything at once.)
+ */
+function Fold({
+  title,
+  value,
+  open,
+  onToggle,
+  children,
+}: {
+  title: string;
+  value: string;
+  open: boolean;
+  onToggle: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <View style={styles.fold}>
+      <Pressable
+        onPress={onToggle}
+        accessibilityRole="button"
+        accessibilityLabel={`${title}: ${value}`}
+        accessibilityState={{ expanded: open }}
+        style={({ pressed }) => [styles.foldHead, pressed && styles.foldPressed]}>
+        <View style={styles.foldText}>
+          <Text role="silk" color="text2">
+            {title}
+          </Text>
+          <Text role="bodySmall">{value}</Text>
+        </View>
+        <Svg width={22} height={22} viewBox="0 0 24 24" {...decorative} style={open ? styles.flip : undefined}>
+          <Path d="M7 10l5 5 5-5z" fill={colors.text2} />
+        </Svg>
+      </Pressable>
+      {open ? <View style={styles.foldBody}>{children}</View> : null}
+    </View>
   );
 }
 
@@ -378,4 +442,10 @@ const styles = StyleSheet.create({
   cellOk: { backgroundColor: colors.green, borderColor: colors.green },
   cellLost: { backgroundColor: colors.red, borderColor: colors.red },
   port: { gap: space.s2 },
+  fold: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+  foldHead: { minHeight: touch.min, flexDirection: 'row', alignItems: 'center', gap: space.s3, paddingVertical: space.s2 },
+  foldPressed: { opacity: 0.7 },
+  foldText: { flex: 1, gap: 2 },
+  foldBody: { gap: space.s3, paddingBottom: space.s2 },
+  flip: { transform: [{ rotate: '180deg' }] },
 });
