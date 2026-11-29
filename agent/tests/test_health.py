@@ -60,7 +60,9 @@ def test_reasons_are_plain_and_details_carry_numbers():
     result = compute(HealthInputs(outages=1, risky_ports=1))
     reasons = {d.factor: d for d in result.deductions}
     assert reasons["outages"].reason == "The internet went down 1 time in the last 24 hours."
-    assert reasons["ports"].reason == "1 device on the network has a risky service open."
+    assert reasons["ports"].reason == (
+        "1 device on the network has a risky service on: turn it off in Devices."
+    )
     assert "Telnet" in reasons["ports"].detail
     assert result.score == 85 and result.grade == "B"
 

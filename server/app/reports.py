@@ -30,6 +30,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.alerts import SERVICE_WORDS
 from app.health import HealthScore, compute
 from app.models import Circle, Device, PingTest, PortFinding, Site
 from app.ports import INFO_PORTS
@@ -58,11 +59,13 @@ ORANGE = "#B25E00"
 RED = "#D92D20"
 
 PORT_ADVICE = {  # the device sheet's advice (device-sheet.tsx)
-    21: "FTP sends passwords unencrypted. Turn it off on this device, or use SFTP instead.",
-    23: "Telnet sends passwords unencrypted. Turn it off on this device.",
-    445: "File sharing (SMB) is open. Keep it off unless you share folders on purpose.",
-    3389: "Remote Desktop is open. Turn it off if nobody connects to this PC remotely.",
-    5900: "Screen sharing (VNC) is open. Turn it off if you don't use it.",
+    21: "File transfer (FTP) sends passwords unencrypted. Turn it off on that device if nobody "
+    "needs it, or use SFTP instead.",
+    23: "Old unencrypted login (Telnet) sends passwords as plain text. Turn it off on that device "
+    "if nobody needs it.",
+    445: "File sharing (SMB) is open. Turn it off on that device if nobody needs it.",
+    3389: "Remote desktop (RDP) is open. Turn it off if nobody connects to this PC remotely.",
+    5900: "Screen sharing (VNC) is open. Turn it off on that device if nobody needs it.",
 }
 FACTOR_ADVICE = {
     "latency": "Restart the router. If replies stay slow, run a diagnose in the app and share the "
@@ -241,8 +244,8 @@ def recommendations(data: ReportData) -> list[tuple[str, str]]:
         advice = PORT_ADVICE.get(
             finding.port, f"{finding.service} is open. Turn it off if you don't use it."
         )
-        out.append((f"Port {finding.port} ({finding.service}) is open on {display_name(device)}",
-                    advice))
+        name = SERVICE_WORDS.get(finding.port, (finding.service.upper(),))[0]
+        out.append((f"{name} is open on {display_name(device)} (port {finding.port})", advice))
     return out + ROUTER_ADVICE
 
 

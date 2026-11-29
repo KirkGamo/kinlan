@@ -175,7 +175,7 @@ def test_summary_measures_the_last_24_hours(client, ana):
     points = {d["factor"]: d["points"] for d in s["deductions"]}
     assert points == {"latency": 20, "loss": 30, "outages": 5, "devices": 5, "ports": 10}
     assert (s["score"], s["grade"]) == (30, "F")
-    assert s["grade_summary"] == "Some data is getting lost on the way to the internet."
+    assert s["grade_summary"] == "Some pings to the internet were lost: restart the router."
     # The newest internet ping is one of the lost ones: "no reply", not a stale number.
     assert s["internet"]["ok"] is False and s["internet"]["rtt_ms"] is None
     assert s["gateway"]["rtt_ms"] == 2.0
