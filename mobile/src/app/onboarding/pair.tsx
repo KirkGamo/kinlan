@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { usePairingCode, useSite, useSiteSummary } from '@/api/circles';
-import { Button, Card, FormScreen, Loader, SectionLabel, StatusChip, Text } from '@/components/ui';
+import { Button, Card, ErrorCard, FormScreen, Loader, SectionLabel, StatusChip, Text } from '@/components/ui';
+import { useAfter } from '@/components/ui/brand';
 import { haptics } from '@/haptics';
 import { AGENT_PAGE, AGENT_URL } from '@/links';
 import { colors, radius, space } from '@/theme';
@@ -33,16 +34,14 @@ export default function PairScreen() {
   if (site.isPending) {
     return (
       <FormScreen>
-        <Loader label="Loading the site" />
+        <Loader label="Loading the site" slowHint />
       </FormScreen>
     );
   }
   if (site.isError) {
     return (
       <FormScreen>
-        <Text role="body" color="red" accessibilityRole="alert">
-          {site.error.message}
-        </Text>
+        <ErrorCard message={site.error.message} onRetry={() => void site.refetch()} />
       </FormScreen>
     );
   }
@@ -68,6 +67,7 @@ function Waiting({ siteId, siteName }: { siteId: string; siteName: string }) {
     ? Math.max(0, Math.round((Date.parse(pairing.data.expires_at) - now) / 1000))
     : 0;
   const expired = !!pairing.data && secondsLeft === 0;
+  const longWait = useAfter(LONG_WAIT_MS, !!code && !expired);
 
   async function copy() {
     if (!code) return;
@@ -92,11 +92,15 @@ function Waiting({ siteId, siteName }: { siteId: string; siteName: string }) {
           {`Pairing code for ${siteName}`}
         </Text>
         {pairing.isError ? (
-          <Text role="bodySmall" color="red" align="center" accessibilityRole="alert">
-            {pairing.error.message}
-          </Text>
+          <View style={styles.codeError}>
+            <StatusChip tone="down" label="No code yet" />
+            <Text role="bodySmall" color="text2" align="center" accessibilityRole="alert">
+              {pairing.error.message}
+            </Text>
+            <Button label="Try again" variant="ghost" onPress={() => newCode()} />
+          </View>
         ) : !code ? (
-          <Loader label="Making a pairing code" />
+          <Loader label="Making a pairing code" slowHint />
         ) : (
           <View
             style={styles.digits}
@@ -125,31 +129,47 @@ function Waiting({ siteId, siteName }: { siteId: string; siteName: string }) {
       </Card>
 
       <Card style={styles.waiting}>
-        <Loader label="Waiting for the agent" />
+        {expired ? (
+          <StatusChip tone="down" label="Expired" />
+        ) : (
+          <Loader label="Waiting for the agent" />
+        )}
         <View style={styles.waitingText}>
-          <Text role="title">Waiting for the agent…</Text>
-          <Text role="bodySmall" color="text2">
-            Keep this screen open. It changes as soon as the PC connects.
+          <Text role="title" accessibilityLiveRegion="polite">
+            {expired ? 'Code expired: get a new one above' : 'Waiting for the agent…'}
           </Text>
+          <Text role="bodySmall" color="text2">
+            {expired
+              ? 'The agent can’t use an old code. Get a new one, then type it on the PC.'
+              : 'Keep this screen open. It changes as soon as the PC connects.'}
+          </Text>
+          {longWait ? (
+            <Text role="bodySmall" color="text2">
+              {`Still waiting? Check that the PC is on the same Wi-Fi as ${siteName}, and that the code was typed before it expired.`}
+            </Text>
+          ) : null}
         </View>
       </Card>
 
       <SectionLabel>On a PC on that network</SectionLabel>
+      <Card style={styles.choice}>
+        <Text role="title">KinLAN is already on that PC</Text>
+        <Text role="body" color="text2">
+          {`Connect the PC to ${siteName}’s network and run KinLAN-Agent.exe again. When it offers to pair this network, type yes, then type yes to agree and the 6-digit code above.`}
+        </Text>
+      </Card>
       <Card>
+        <Text role="title">First time on that PC</Text>
         <Step n={1}>{`Download KinLAN-Agent.exe from ${AGENT_PAGE}.`}</Step>
         <Step n={2}>
           Run it and approve the administrator prompt. If Windows says it protected your PC, choose
           More info, then Run anyway.
         </Step>
         <Step n={3}>
-          Type the code above and agree to: “Only monitor networks you own or are authorized to
-          monitor.”
+          Type yes to agree to monitor only networks you’re allowed to, then type the 6-digit code
+          above.
         </Step>
         <Step n={4}>That’s all: the agent starts with the PC from now on, with nobody signed in.</Step>
-        <Text role="bodySmall" color="text2">
-          Already running the agent on a laptop for another site? Run KinLAN-Agent.exe again while
-          the laptop is on this network, and choose to pair it here too.
-        </Text>
         <Button
           label={linkCopied ? 'Link copied' : 'Copy the download link'}
           variant="ghost"
@@ -210,7 +230,12 @@ function Connected({ siteName, devices }: { siteName: string; devices: number | 
   );
 }
 
+/** After this long with a live code and no agent, suggest what usually went wrong. */
+const LONG_WAIT_MS = 3 * 60_000;
+
 const styles = StyleSheet.create({
+  codeError: { alignItems: 'center', gap: space.s3 },
+  choice: { gap: space.s2 },
   codeCard: { alignItems: 'stretch', gap: space.s4, paddingVertical: space.s6 },
   digits: { flexDirection: 'row', justifyContent: 'center', gap: space.s2 },
   digit: {
