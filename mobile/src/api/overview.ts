@@ -48,6 +48,8 @@ export type Device = {
   ip: string | null;
   device_type: DeviceType;
   owner: { user_id: string; display_name: string } | null;
+  /** Someone answered "Whose is this?": no owner then means Shared, else nobody has said yet. */
+  owner_set?: boolean;
   trusted: boolean;
   baseline: boolean;
   needs_review: boolean;
