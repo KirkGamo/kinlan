@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 
 import {
@@ -23,6 +23,8 @@ import { chip, isPrivateAddress, presence } from './model';
 import { PortCheck, portAdvice } from './port-check';
 
 const TYPES = (Object.keys(TYPE_LABEL) as DeviceType[]).map((key) => ({ key, label: TYPE_LABEL[key] }));
+/** Above this text size, two buttons side by side wrap their labels, so they stack. */
+const STACK_ABOVE_FONT_SCALE = 1.15;
 const SHARED = '__shared';
 
 /**
@@ -129,6 +131,7 @@ function Body({
       ? 'Web admin page open'
       : 'None found in the daily check';
   const renamed = name.trim() !== (d.custom_name ?? '');
+  const stack = useWindowDimensions().fontScale > STACK_ABOVE_FONT_SCALE; // follows the setting live
 
   return (
     <>
@@ -178,8 +181,8 @@ function Body({
 
       {/* The two actions side by side, high enough to reach without scrolling. */}
       {canManage ? (
-        <View style={styles.actions}>
-          <View style={styles.action}>
+        <View style={[styles.actions, stack && styles.actionsStacked]}>
+          <View style={[styles.action, stack && styles.actionStacked]}>
             <Button
               label={ping.running ? 'Pinging…' : ping.shown ? 'Ping again' : 'Ping test'}
               variant={d.trusted ? 'primary' : 'ghost'}
@@ -189,7 +192,7 @@ function Body({
             />
           </View>
           {!d.trusted ? (
-            <View style={styles.action}>
+            <View style={[styles.action, stack && styles.actionStacked]}>
               <Button
                 label="Mark as trusted"
                 loading={update.isPending && update.variables?.trusted === true}
@@ -435,7 +438,9 @@ const styles = StyleSheet.create({
   historyRow: { flexDirection: 'row', justifyContent: 'space-between', gap: space.s3 },
   center: { minHeight: size.loading, alignItems: 'center', justifyContent: 'center' },
   actions: { flexDirection: 'row', gap: space.s2 },
+  actionsStacked: { flexDirection: 'column' },
   action: { flex: 1 },
+  actionStacked: { flex: 0 },
   ping: { gap: space.s2, backgroundColor: colors.raised, borderRadius: radius.row, padding: space.s4 },
   cells: { flexDirection: 'row', alignItems: 'center', gap: space.s2 },
   cell: { width: 28, height: 28, borderRadius: radius.small, backgroundColor: colors.unlit, borderWidth: 1.5, borderColor: colors.unlitRing },

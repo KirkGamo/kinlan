@@ -81,7 +81,7 @@ export function Sheet({
                     </View>
                   ) : null}
                   <View style={styles.title}>
-                    <Text role="titleLarge" accessibilityRole="header">
+                    <Text role="titleLarge" accessibilityRole="header" numberOfLines={2}>
                       {title}
                     </Text>
                     {meta ? <View style={styles.meta}>{meta}</View> : null}

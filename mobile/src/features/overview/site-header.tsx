@@ -54,7 +54,7 @@ export function SiteHeader({
               accessibilityRole={many ? 'button' : undefined}
               accessibilityLabel={many ? `${site.name}, ${sub}. Switch site` : `${site.name}, ${sub}`}
               style={({ pressed }) => [styles.subRow, pressed && styles.pressed]}>
-              <Text role="bodySmall" color={many ? 'text' : 'text2'}>
+              <Text role="bodySmall" color={many ? 'text' : 'text2'} numberOfLines={1} shrink>
                 {site.name}
               </Text>
               {many ? chevron(16, colors.text) : null}
@@ -71,7 +71,7 @@ export function SiteHeader({
               accessibilityRole={many ? 'button' : 'header'}
               accessibilityLabel={many ? `${site.name}. Switch site` : site.name}
               style={({ pressed }) => [styles.name, pressed && styles.pressed]}>
-              <Text role="titleLarge" numberOfLines={1}>
+              <Text role="titleLarge" numberOfLines={1} shrink>
                 {site.name}
               </Text>
               {many ? chevron(20, colors.text) : null}
@@ -141,8 +141,9 @@ const styles = StyleSheet.create({
   skelSub: { width: 180, height: type.bodySmall.fontSize, borderRadius: radius.small, backgroundColor: colors.card },
   bar: { flexDirection: 'row', alignItems: 'flex-start', gap: space.s3 },
   head: { flex: 1, gap: 2 },
-  name: { flexDirection: 'row', alignItems: 'center', gap: space.s1, alignSelf: 'flex-start', minHeight: touch.min, borderRadius: radius.pill },
-  subRow: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', minHeight: 24, flexShrink: 1 },
+  // maxWidth: sized to the name, but never past the avatar, so a long name ends in an ellipsis.
+  name: { flexDirection: 'row', alignItems: 'center', gap: space.s1, alignSelf: 'flex-start', maxWidth: '100%', minHeight: touch.min, borderRadius: radius.pill },
+  subRow: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', maxWidth: '100%', minHeight: 24, flexShrink: 1 },
   pressed: { opacity: 0.7 },
   list: { gap: space.item },
   row: {
