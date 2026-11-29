@@ -130,7 +130,7 @@ export type Verdict = { tone: ChipTone; chip: string; title: string; text: strin
 
 export function verdict(summary: SiteSummary, now: number, lit: Light[] = lights(summary, now)): Verdict {
   if (isStale(summary, now)) {
-    const seen = summary.last_seen_at ? `last seen ${clock(summary.last_seen_at)}` : 'not seen yet';
+    const seen = summary.last_seen_at ? `last seen ${day(summary.last_seen_at, '')}` : 'not seen yet';
     return {
       tone: 'neutral',
       chip: 'Offline',
@@ -148,7 +148,7 @@ export function verdict(summary: SiteSummary, now: number, lit: Light[] = lights
     };
   }
   if (provider.state === 'fail') {
-    const since = summary.open_outage_since ? ` since ${clock(summary.open_outage_since)}` : '';
+    const since = summary.open_outage_since ? ` since ${day(summary.open_outage_since, '')}` : '';
     return {
       tone: 'down',
       chip: 'Down',
