@@ -86,7 +86,9 @@ def test_target_can_be_one_line(client, ana, home):
 
 
 def test_a_bucket_where_every_ping_was_lost_has_no_average(client, ana, home):
-    t = datetime.now(UTC) - timedelta(minutes=30)
+    # One minute into an hour, an hour ago: both pings land in the same 15-minute bucket.
+    # (30 minutes ago, they split across two buckets whenever that fell on a boundary.)
+    t = (datetime.now(UTC) - timedelta(hours=1)).replace(minute=1, second=0, microsecond=0)
     add_samples(
         home["id"], [(t, Target.internet, None), (t + timedelta(seconds=10), Target.internet, None)]
     )
