@@ -137,7 +137,7 @@ function Body({
     <>
       {d.is_agent ? (
         <Text role="bodySmall" color="text2">
-          This PC runs the KinLAN agent: every check and ping test starts here.
+          This is the agent PC: it runs the KinLAN agent, and every check and ping test starts here.
         </Text>
       ) : null}
       {isPrivateAddress(d.mac) ? (
@@ -167,7 +167,8 @@ function Body({
             options={owners}
             value={whose}
             disabled={update.isPending}
-            onChange={(key) => update.mutate({ owner_user_id: key === SHARED ? null : key })}
+            // Saying whose it is reviews it, like Trust: otherwise it stays "New" (server: needs_review).
+            onChange={(key) => update.mutate({ owner_user_id: key === SHARED ? null : key, trusted: true }, { onSuccess: haptics.confirm })}
           />
           {whose == null ? (
             <Text role="bodySmall" color="text2">
@@ -202,6 +203,20 @@ function Body({
             </View>
           ) : null}
         </View>
+      ) : null}
+      {canManage && d.trusted ? (
+        <Button
+          label="Stop trusting this device"
+          variant="ghost"
+          loading={update.isPending && update.variables?.trusted === false}
+          onPress={() => update.mutate({ trusted: false })}
+          accessibilityHint="It counts as a new device to review again"
+        />
+      ) : null}
+      {!canManage ? (
+        <Text role="bodySmall" color="text2">
+          Only an owner or admin can ping, trust or change whose this is.
+        </Text>
       ) : null}
       {canManage && stale ? (
         <Text role="bodySmall" color="text2">
@@ -352,7 +367,7 @@ function PingResult({ d, ping }: { d: DeviceDetail; ping: ReturnType<typeof useP
       ) : status === 'expired' || status === 'failed' ? (
         <Text role="body" color="orange">
           {status === 'expired'
-            ? 'The agent didn’t pick this up. Is the PC with the agent on?'
+            ? 'The agent didn’t pick this up. Is the agent PC on?'
             : 'The ping test didn’t finish. Try again in a moment.'}
         </Text>
       ) : shown ? (
@@ -388,7 +403,7 @@ function Cells({ sent, received, running }: { sent: number; received: number | u
 
 function verdict(name: string, t: Partial<PingTest>): string {
   if (!t.received) return `${name} isn’t answering`;
-  if ((t.loss_pct ?? 0) > 0 || (t.jitter_ms ?? 0) > 30) return 'Responds, but unevenly';
+  if ((t.loss_pct ?? 0) > 0 || (t.jitter_ms ?? 0) > 30) return 'Answers, but some replies were slow or lost. Move it closer to the router or restart it.';
   return 'Responds well';
 }
 

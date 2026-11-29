@@ -9,32 +9,23 @@ import { canManage as manages, useCurrentCircle } from '@/api/selection';
 import type { Command } from '@/api/devices';
 import { isActive, useDiagnoses, useStartDiagnose, type DiagnoseResult } from '@/api/diagnose';
 import { Button, Card, FormScreen, Loader, SectionLabel, StatusChip, Text, type ChipTone } from '@/components/ui';
+import { NEXT } from '@/features/diagnose/next-steps';
 import { LightStrip } from '@/features/overview/light-strip';
-import { clock, day, isStale, ms, type Light } from '@/features/overview/model';
+import { clock, day, isStale, ms, SLOW_MS, type Light } from '@/features/overview/model';
 import { useNow } from '@/hooks/use-now';
 import { haptics } from '@/haptics';
 import { colors, motion, radius, size, space, strokes, tints } from '@/theme';
 import { keys } from '@/api/keys';
 
-/** Plain names for the six checks, from this PC up to secure websites (briefs.md section 3). */
+/** Plain names for the six checks, from the agent PC up to secure websites (briefs.md section 3). */
 const RUNGS = [
-  'This PC’s connection',
+  'The agent PC’s connection',
   'Router on the network',
   'Router answers',
   'Internet provider',
   'Website names (DNS)',
   'Secure websites',
 ];
-
-/** One next step for each place the network can break. */
-const NEXT: Record<number, string> = {
-  1: 'Check this PC’s cable or Wi-Fi, then run the diagnose again.',
-  2: 'Make sure the router is on and this PC is on the router’s Wi-Fi.',
-  3: 'Move the PC closer to the router, or restart the router.',
-  4: 'Wait a few minutes, or call your internet provider. Your router is fine.',
-  5: 'Restart the router, or set its DNS servers to 8.8.8.8 and 9.9.9.9.',
-  6: 'If the Wi-Fi has a sign-in page, sign in. Otherwise check a firewall or web filter.',
-};
 
 const UNLIT: Light[] = Array.from({ length: 5 }, () => ({ state: 'unlit', value: '—' }));
 
@@ -116,7 +107,7 @@ export default function DiagnoseScreen() {
     <FormScreen>
       <Stack.Screen options={{ headerTitle: () => <HeaderTitle sub={headerSub} /> }} />
       <LightStrip lights={result ? toLights(result) : UNLIT} igniteKey={shown?.id ?? 'none'} />
-      <Verdict latest={latest} running={running} shown={shown} result={result} stale={stale} />
+      <Verdict latest={latest} running={running} shown={shown} result={result} stale={stale} rtt={stale ? null : summary.data?.internet?.rtt_ms} />
 
       {!canManage ? (
         <Text role="bodySmall" color="text2">
@@ -152,17 +143,20 @@ function Verdict({
   shown,
   result,
   stale,
+  rtt,
 }: {
   latest: Command | undefined;
   running: boolean;
   shown: Command | undefined;
   result: DiagnoseResult | undefined;
   stale: boolean;
+  /** The site's current internet round-trip time, to answer "is it slow?" after a clean run. */
+  rtt: number | null | undefined;
 }) {
   let tone: ChipTone = 'neutral';
   let chip = 'Not run yet';
   let title = 'Find where the network breaks';
-  let text = 'The agent checks six things in order, from this PC up to secure websites, and stops at the first one that fails.';
+  let text = 'The agent checks six things in order, from the agent PC up to secure websites, and stops at the first one that fails.';
   if (running) {
     const waiting = latest?.status === 'pending';
     return (
@@ -178,7 +172,7 @@ function Verdict({
         </Text>
         <Text role="body" color="text2">
           {waiting
-            ? 'The PC with the agent picks this up within a few seconds when it’s on.'
+            ? 'The agent PC picks this up within a few seconds when it’s on.'
             : 'This takes 2 to 15 seconds.'}
         </Text>
       </Card>
@@ -190,7 +184,7 @@ function Verdict({
     title = latest.status === 'expired' ? 'The agent didn’t respond' : 'The diagnose didn’t finish';
     text =
       latest.status === 'expired'
-        ? 'Is the PC with the agent on and connected? Turn it on, then run the diagnose again.'
+        ? 'Is the agent PC on and connected? Turn it on, then run the diagnose again.'
         : 'Something interrupted the checks. Run the diagnose again.';
   } else if (result) {
     const failed = result.steps.find((s) => s.n === result.root_cause_step);
@@ -199,11 +193,19 @@ function Verdict({
       chip = `Step ${failed.n} failed`;
       title = failed.summary || result.summary;
       text = NEXT[failed.n] ?? '';
+    } else if (rtt != null && rtt > SLOW_MS) {
+      tone = 'new';
+      chip = 'Slow';
+      title = 'Everything connects, but the internet is slow';
+      text = `Replies take ${ms(rtt)} (normal is under ${SLOW_MS}). Your internet provider is the likely cause.`;
     } else {
       tone = 'ok';
       chip = 'Healthy';
       title = 'Everything checks out';
-      text = 'All six checks passed, from this PC to secure websites.';
+      text =
+        rtt != null
+          ? `All six checks passed. Internet replies take ${ms(rtt)} (under ${SLOW_MS} ms is normal). If it still feels slow, it’s probably one device or weak Wi-Fi: run a ping test on it in Devices.`
+          : 'All six checks passed, from the agent PC to secure websites.';
     }
   }
   return (
@@ -270,7 +272,7 @@ function Ladder({ result, running }: { result: DiagnoseResult | undefined; runni
                   </Text>
                   {step.ms != null ? (
                     <Text role="bodySmall" color="text2" tabular>
-                      {`The check took ${ms(step.ms)}.`}
+                      {`Diagnose took ${ms(step.ms)} on this check.`}
                     </Text>
                   ) : null}
                 </View>
@@ -359,7 +361,7 @@ function HeaderTitle({ sub }: { sub: string }) {
   );
 }
 
-/** Six steps onto five lights (direction.md): PC = 1, Router = 2 and 3, Provider = 4, DNS = 5, Web = 6. */
+/** Six steps onto five lights (direction.md): Agent PC = 1, Router = 2 and 3, Internet = 4, DNS = 5, Web = 6. */
 function toLights(r: DiagnoseResult): Light[] {
   const st = (n: number) => r.steps.find((s) => s.n === n);
   const light = (...ns: number[]): Light => {

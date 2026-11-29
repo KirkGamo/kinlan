@@ -118,7 +118,7 @@ export function DeviceMap({
   const pc: Node = {
     key: agentPc?.id ?? 'pc',
     ...at(pcSlot),
-    label: 'This PC',
+    label: 'Agent PC',
     type: agentPc?.device_type ?? 'computer',
     ring: stale ? colors.unlitRing : colors.green,
     device: agentPc,

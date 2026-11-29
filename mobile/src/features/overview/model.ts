@@ -20,7 +20,7 @@ export type Light = { state: LightState; value: string };
 
 export const LAYERS = [
   {
-    name: 'This PC',
+    name: 'Agent PC',
     title: 'Network adapter',
     layer: 'Physical / data link',
     what: 'The PC running the agent is on, has a network connection and reports in.',
@@ -32,8 +32,8 @@ export const LAYERS = [
     what: 'Your router answers on the local network. The agent pings it every few seconds.',
   },
   {
-    name: 'Provider',
-    title: 'Internet provider',
+    name: 'Internet',
+    title: 'Internet (your provider)',
     layer: 'Network (WAN)',
     what: 'Traffic leaves your router and reaches the internet: public servers answer ping.',
   },
@@ -128,14 +128,20 @@ export function lights(summary: SiteSummary, now: number): Light[] {
 
 export type Verdict = { tone: ChipTone; chip: string; title: string; text: string };
 
-export function verdict(summary: SiteSummary, now: number, lit: Light[] = lights(summary, now)): Verdict {
+/** Why the agent is silent: a laptop carried elsewhere looks the same as one switched off. */
+export function offlineText(site?: string): string {
+  return `The PC running the agent is off, asleep or on another network. The lights come back when it’s on ${site ? `${site}’s` : 'this'} network again.`;
+}
+
+/** `site`: the site's name, for the offline text. */
+export function verdict(summary: SiteSummary, now: number, lit: Light[] = lights(summary, now), site?: string): Verdict {
   if (isStale(summary, now)) {
     const seen = summary.last_seen_at ? `last seen ${day(summary.last_seen_at, '')}` : 'not seen yet';
     return {
       tone: 'neutral',
       chip: 'Offline',
       title: `Agent offline, ${seen}`,
-      text: 'The lights come back when the PC running the agent is on and connected. Until then KinLAN can’t check this network.',
+      text: offlineText(site),
     };
   }
   const [, router, provider, dns, web] = lit;
@@ -144,7 +150,7 @@ export function verdict(summary: SiteSummary, now: number, lit: Light[] = lights
       tone: 'down',
       chip: 'Down',
       title: 'Router not responding',
-      text: 'The PC can’t reach your router. Check that the router is on and the PC is connected to it.',
+      text: 'The agent PC can’t reach your router. Check that the router is on and the agent PC is connected to it.',
     };
   }
   if (provider.state === 'fail') {
@@ -187,7 +193,7 @@ export function verdict(summary: SiteSummary, now: number, lit: Light[] = lights
     const today = summary.deductions.filter((d) => CONNECTION.has(d.factor)).map((d) => d.reason);
     return {
       tone: 'new',
-      chip: `Grade ${summary.grade} today`,
+      chip: `Grade ${summary.grade}, last 24 h`,
       title: 'Working now',
       text: [`${live} right now.`, ...(today.length ? today : [summary.grade_summary])].filter(Boolean).join(' '),
     };
@@ -223,13 +229,14 @@ export function problems(
   now: number,
   v: Verdict = verdict(summary, now),
   manage = true,
+  site?: string,
 ): Problem[] {
   const out: Problem[] = [];
   if (isStale(summary, now)) {
     out.push({
       key: 'agent',
       title: 'The agent isn’t reporting',
-      next: 'Turn on the PC with the agent: it starts by itself. If it still doesn’t report, run KinLAN-Agent.exe there.',
+      next: offlineText(site),
       tone: 'neutral',
       chip: 'Offline',
       to: '/alerts',

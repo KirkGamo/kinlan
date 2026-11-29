@@ -14,6 +14,8 @@ import Animated, {
 import { Button, Card, Facts, Sheet, StatusChip, Text, type ChipTone } from '@/components/ui';
 import { colors, glows, motion, radius, space } from '@/theme';
 
+import { nextForLight, slowText } from '@/features/diagnose/next-steps';
+
 import { LAYERS, type Light, type LightState } from './model';
 
 const FILL: Record<LightState, string> = {
@@ -47,7 +49,7 @@ const CHIP: Record<LightState, { tone: ChipTone; label: string }> = {
 };
 
 /**
- * The five status lights (direction.md thesis): This PC, Router, Provider, DNS, Web. They ignite
+ * The five status lights (direction.md thesis): Agent PC, Router, Internet, DNS, Web. They ignite
  * left to right whenever `igniteKey` changes (opening the screen, switching sites); the failing
  * light breathes. Tap a light for what that layer checks and what its state means.
  */
@@ -56,13 +58,15 @@ export function LightStrip({
   igniteKey,
   request,
   onDiagnose,
+  diagnoseLabel = 'Run diagnose',
 }: {
   lights: Light[];
   igniteKey: string;
   /** Open a light's sheet from a link (an outage push); a new `id` opens it again. */
   request?: { id: string; index: number };
-  /** Owners and admins get "Run diagnose" in the layer sheet. */
+  /** Owners and admins get "Run diagnose" in the layer sheet; viewers can open the last result. */
   onDiagnose?: () => void;
+  diagnoseLabel?: string;
 }) {
   const [open, setOpen] = useState<number | null>(null);
   const [handled, setHandled] = useState<string | undefined>(undefined);
@@ -102,12 +106,13 @@ export function LightStrip({
             <Facts
               rows={[
                 ['Now', light.value],
-                ['What it means', meaning(light.state, open ?? 0)],
+                ['What it means', meaning(light, open ?? 0)],
+                ...(light.state === 'fail' ? [['What to do', nextForLight(open ?? 0)] as [string, string]] : []),
               ]}
             />
             {onDiagnose ? (
               <Button
-                label="Run diagnose"
+                label={diagnoseLabel}
                 onPress={() => {
                   setOpen(null);
                   onDiagnose();
@@ -121,12 +126,12 @@ export function LightStrip({
   );
 }
 
-function meaning(state: LightState, index: number): string {
+function meaning({ state, value }: Light, index: number): string {
   switch (state) {
     case 'pass':
       return 'Working normally.';
     case 'warn':
-      return 'Working, but slower than usual.';
+      return slowText(value);
     case 'fail':
       return 'This is where your network breaks right now. The checks after it can’t run until it works.';
     default:

@@ -20,7 +20,7 @@ export function matches(d: Device, f: Filter): boolean {
 export function chip(d: Device, stale = false): { tone: ChipTone; label: string } {
   if (d.needs_review) return { tone: 'new', label: 'New' };
   if (stale) return { tone: 'neutral', label: 'Unknown' }; // agent offline: online flags are old
-  return d.online ? { tone: 'ok', label: 'Healthy' } : { tone: 'neutral', label: 'Offline' }; // prototype wording
+  return d.online ? { tone: 'ok', label: 'Online' } : { tone: 'neutral', label: 'Offline' };
 }
 
 /** Online or not, said separately from "New" (the sheet shows both). */
@@ -32,7 +32,7 @@ export function presence(d: Device, stale = false): { tone: ChipTone; label: str
 /** "192.168.1.23 · Apple", leaving out what isn't known. The address comes first: when the row
  * runs out of room, a long maker's name is cut, not the address (harden pass, #96). */
 export function facts(d: Device): string {
-  return [d.is_agent ? 'This PC, runs the agent' : null, d.ip, d.vendor].filter(Boolean).join(' · ') || d.mac;
+  return [d.is_agent ? 'The agent PC' : null, d.ip, d.vendor].filter(Boolean).join(' · ') || d.mac;
 }
 
 /** Randomized (locally administered) hardware addresses: the second hex digit is 2, 6, A or E. */

@@ -9,7 +9,7 @@ import { useAlertSettings } from '@/api/settings';
 import { Button, Card, ErrorCard, FormScreen, Loader, SectionLabel, Segmented, StatusChip, Text } from '@/components/ui';
 import { LatencyChart } from '@/features/overview/latency-chart';
 import { LossBars } from '@/features/overview/loss-bars';
-import { ago, day, isStale } from '@/features/overview/model';
+import { ago, day, isStale, SLOW_MS } from '@/features/overview/model';
 import { useNow } from '@/hooks/use-now';
 import { colors, radius, size, space } from '@/theme';
 
@@ -61,7 +61,10 @@ export default function SiteDetailScreen() {
 
       <Segmented label="Time range" options={RANGES} value={range} onChange={(k) => setRange(k)} />
 
-      <SectionLabel end={switching ? 'loading…' : measured ? 'drag to read' : undefined}>{`Latency · ${RANGE_WORDS[range]}`}</SectionLabel>
+      <SectionLabel end={switching ? 'loading…' : measured ? 'drag to read' : undefined}>{`Connection speed (latency) · ${RANGE_WORDS[range]}`}</SectionLabel>
+      <Text role="bodySmall" color="text2">
+        {`Lower is better; under ${SLOW_MS} ms is normal.`}
+      </Text>
       <View style={switching ? styles.switching : undefined}>
         {latency.isError && !latency.data ? (
           <ErrorCard message={latency.error.message} onRetry={() => void latency.refetch()} />
