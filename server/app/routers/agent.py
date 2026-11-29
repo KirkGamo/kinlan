@@ -56,6 +56,10 @@ from app.schemas import ErrorOut
 from app.security import keyed_hash, sha256_hex
 
 FUTURE_TOLERANCE = timedelta(minutes=5)
+# The agent's outbox keeps 7 days; anything older (or further ahead than FUTURE_TOLERANCE) is a
+# broken clock. Out-of-range samples, new outages and diagnoses are dropped, not the batch;
+# an outage end in the future is clamped to now (the outage is real, its end can't be later).
+MAX_AGE = timedelta(days=8)
 DEFAULT_SCAN_INTERVAL = timedelta(minutes=5)  # for agents that don't report their own
 MAX_WAIT = 25
 
@@ -173,36 +177,46 @@ def _store_devices(db: DB, site: Site, body: IngestIn, now: datetime) -> tuple[i
     return len(body.devices), new
 
 
-def _store_outages(db: DB, site: Site, body: IngestIn) -> tuple[int, list[Outage]]:
+def _in_window(ts: datetime, now: datetime) -> bool:
+    return now - MAX_AGE <= ts <= now + FUTURE_TOLERANCE
+
+
+def _store_outages(db: DB, site: Site, body: IngestIn, now: datetime) -> tuple[int, list[Outage]]:
     """Outages the agent recorded while it couldn't reach us; matched by start time.
     Also returns the ones that closed in this batch, for the back-online alert."""
     stored, closed = 0, []
     for item in body.outages:
+        ended_at = item.ended_at
+        if ended_at is not None and ended_at > now:
+            ended_at = max(now, item.started_at)
         row = db.scalar(
             select(Outage).where(Outage.site_id == site.id, Outage.started_at == item.started_at)
         )
+        if row is None and not _in_window(item.started_at, now):
+            continue  # a broken clock; an outage we already have can still be closed
         if row is None:
             row = Outage(
                 site_id=site.id,
                 started_at=item.started_at,
-                ended_at=item.ended_at,
+                ended_at=ended_at,
                 cause=item.cause,
                 detected_by=DetectedBy.agent,
             )
             db.add(row)
             stored += 1
-            if item.ended_at is not None:
+            if ended_at is not None:
                 closed.append(row)
-        elif row.ended_at is None and item.ended_at is not None:
-            row.ended_at, row.cause = item.ended_at, item.cause
+        elif row.ended_at is None and ended_at is not None:
+            row.ended_at, row.cause = ended_at, item.cause
             stored += 1
             closed.append(row)
     return stored, closed
 
 
-def _store_diagnoses(db: DB, site: Site, body: IngestIn) -> int:
+def _store_diagnoses(db: DB, site: Site, body: IngestIn, now: datetime) -> int:
     """Diagnoses the agent ran by itself join the site's diagnose history like any other run."""
-    for item in body.diagnoses:
+    kept = [item for item in body.diagnoses if _in_window(item.finished_at, now)]
+    for item in kept:
         db.add(
             Command(
                 site_id=site.id,
@@ -214,7 +228,7 @@ def _store_diagnoses(db: DB, site: Site, body: IngestIn) -> int:
                 finished_at=item.finished_at,
             )
         )
-    return len(body.diagnoses)
+    return len(kept)
 
 
 def _store_ports(
@@ -270,8 +284,7 @@ def ingest(request: Request, body: IngestIn, agent: CurrentAgent, db: DB) -> Ing
         site.cidr = body.netinfo.cidr or site.cidr
         site.gateway_ip = str(body.netinfo.gateway) if body.netinfo.gateway else site.gateway_ip
 
-    limit = now + FUTURE_TOLERANCE
-    accepted = [s for s in body.samples if s.ts <= limit]
+    accepted = [s for s in body.samples if _in_window(s.ts, now)]
     if accepted:
         db.execute(
             insert(PingSample),
@@ -288,9 +301,9 @@ def ingest(request: Request, body: IngestIn, agent: CurrentAgent, db: DB) -> Ing
             ],
         )
     devices, new_devices = _store_devices(db, site, body, now)
-    outages, closed = _store_outages(db, site, body)
+    outages, closed = _store_outages(db, site, body, now)
     ports, newly_open = _store_ports(db, site, body, now)
-    diagnoses = _store_diagnoses(db, site, body)
+    diagnoses = _store_diagnoses(db, site, body, now)
     db.flush()
     alerts.new_devices(db, site, new_devices, now)
     alerts.risky_ports(db, site, newly_open, now)
@@ -325,7 +338,7 @@ def poll_commands(
     site_id = agent.site_id
     db.commit()  # save the heartbeat before waiting
     while True:
-        expire_stale(db, site_id)
+        expired = expire_stale(db, site_id)
         picked = list(
             db.scalars(
                 select(Command)
@@ -337,7 +350,12 @@ def poll_commands(
         )
         for cmd in picked:
             cmd.status = CommandStatus.running
-        db.commit()
+        if picked or expired:
+            db.commit()
+        else:
+            # Nothing changed: roll back instead, so this second's no-op UPDATE doesn't count
+            # as a write and clear the summary cache. No rows were locked, so nothing is lost.
+            db.rollback()
         if picked or time.monotonic() >= deadline:
             return CommandBatch(commands=[to_out(c) for c in picked])
         time.sleep(1)

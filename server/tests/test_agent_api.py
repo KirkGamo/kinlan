@@ -116,6 +116,54 @@ def test_samples_from_the_future_are_dropped_not_the_batch(client, agent):
     assert r.json()["samples"] == 1 and r.json()["rejected_samples"] == 1
 
 
+def test_timestamps_without_a_timezone_are_rejected(client, agent):
+    naive = datetime.now(UTC).replace(tzinfo=None).isoformat()
+    bodies = [
+        batch(samples=[{**sample(0), "ts": naive}]),
+        batch(outages=[{"started_at": naive, "ended_at": None, "cause": "isp"}]),
+        batch(diagnoses=[{"finished_at": naive, "result": {}}]),
+        {**batch(), "sent_at": naive},
+    ]
+    for body in bodies:
+        r = client.post(f"{API}/agent/ingest", json=body, headers=agent["h"])
+        assert r.status_code == 400 and r.json()["error"]["code"] == "validation_error"
+
+
+def test_samples_older_than_the_outbox_are_dropped(client, agent):
+    old = sample(minutes_ago=9 * 24 * 60)
+    week = sample(minutes_ago=7 * 24 * 60)
+    r = client.post(
+        f"{API}/agent/ingest", json=batch(samples=[sample(0), week, old]), headers=agent["h"]
+    )
+    assert r.json()["samples"] == 2 and r.json()["rejected_samples"] == 1
+
+
+def test_outages_and_diagnoses_outside_the_window_are_dropped_or_clamped(client, agent):
+    now = datetime.now(UTC)
+    ancient = {"started_at": iso(now - timedelta(days=9)), "ended_at": None, "cause": "isp"}
+    ahead = {"started_at": iso(now + timedelta(days=1)), "ended_at": None, "cause": "isp"}
+    ends_later = {
+        "started_at": iso(now - timedelta(hours=1)),
+        "ended_at": iso(now + timedelta(days=30)),
+        "cause": "isp",
+    }
+    runs = [
+        {"finished_at": iso(now + timedelta(days=1)), "result": {}},
+        {"finished_at": iso(now - timedelta(days=9)), "result": {}},
+    ]
+    r = client.post(
+        f"{API}/agent/ingest",
+        headers=agent["h"],
+        json=batch(outages=[ancient, ahead, ends_later], diagnoses=runs),
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["outages"] == 1 and r.json()["diagnoses"] == 0
+    with get_session_factory()() as db:
+        [row] = db.scalars(select(Outage))
+        assert row.ended_at <= datetime.now(UTC)
+        assert db.scalar(select(func.count()).select_from(Command)) == 0
+
+
 def test_first_scan_is_the_baseline_and_later_strangers_are_new(client, agent, home):
     first = client.post(
         f"{API}/agent/ingest",

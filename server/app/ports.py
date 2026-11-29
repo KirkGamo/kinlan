@@ -51,7 +51,9 @@ def apply(
         d.mac: d
         for d in db.scalars(select(Device).where(Device.site_id == site.id, Device.mac.in_(macs)))
     }
-    known = [f for f in found if f.mac in devices]
+    # One row per (mac, port), the last report winning: Postgres refuses an upsert that
+    # touches the same row twice.
+    known = list({(f.mac, f.port): f for f in found if f.mac in devices}.values())
     already_open = set(
         db.execute(
             select(PortFinding.device_id, PortFinding.port).where(

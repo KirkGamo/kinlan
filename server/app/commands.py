@@ -18,10 +18,11 @@ RUN_TIMEOUT = {  # picked up but no result by then → failed
 EXPIRED_MESSAGE = "The agent didn't respond. Is the PC on?"
 
 
-def expire_stale(db: Session, site_id, now: datetime | None = None) -> None:
-    """Expire commands nobody picked up within 2 minutes (the app then shows EXPIRED_MESSAGE)."""
+def expire_stale(db: Session, site_id, now: datetime | None = None) -> int:
+    """Expire commands nobody picked up within 2 minutes (the app then shows EXPIRED_MESSAGE).
+    Returns how many were expired."""
     now = now or datetime.now(UTC)
-    db.execute(
+    result = db.execute(
         update(Command)
         .where(
             Command.site_id == site_id,
@@ -30,6 +31,7 @@ def expire_stale(db: Session, site_id, now: datetime | None = None) -> None:
         )
         .values(status=CommandStatus.expired, finished_at=now, result={"error": EXPIRED_MESSAGE})
     )
+    return result.rowcount
 
 
 def fail_if_overdue(cmd: Command, now: datetime | None = None) -> None:
