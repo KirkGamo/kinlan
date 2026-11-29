@@ -79,8 +79,8 @@ It exists because small networks rarely have IT staff, built-in tools (ping, arp
 - **Name:** KinLAN, from "kin on the LAN". Written with a capital *LAN* in text; `kinlan` in code, packages and URLs.
 - **Tagline:** *Your people, your network.*
 - **Personality:** calm, trustworthy, technical but friendly; warm, like people looking out for each other, but just as at home in an office as in a living room. A monitoring product should reassure, not alarm.
-- **Visual (user's choice, Nov 7):** a modern, dark-first look in yellow, orange and black with smooth animations and transitions. Yellow is the brand and selection color only; status keeps its own colors (green, orange, red) with an icon and a word.
-- **Brand (Nov 7):** the identity comes from kin (people) and LAN (the router's lights): a five-light arc mark, a kin/LAN wordmark, silkscreen labels, a perforated texture on two surfaces, devices that belong to people, and a calm voice that names the person or place. Full system: `docs/design/brand.md`.
+- **Visual (user's choice, Nov 30; replaces the Nov 7 dark-first look):** light and dark, following the phone's setting, with iOS-style structure and materials (large titles, inset grouped lists, translucent bars, sheets with detents) and smooth spring motion. Signal yellow is the brand and selection accent only; status keeps its own colors (green, orange, red) with an icon and a word. The platform stays Android plus the web: this is an iPhone feel, not an iOS app. Full system: `DESIGN.md`.
+- **Brand (Nov 7, updated Nov 30):** the identity comes from kin (people) and LAN (the router's lights): a five-light arc mark, a kin/LAN wordmark, devices that belong to people, and a calm voice that names the person or place. Full system: `docs/design/brand.md`.
 - **Defense line:** "KinLAN means kin on the LAN: anyone who shares a network and watches over it together."
 
 ## Evidence on Hand
