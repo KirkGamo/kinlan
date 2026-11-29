@@ -4,10 +4,15 @@ write (ORM or Core), still checks the caller's role, and computes once for concu
 import threading
 import time
 import uuid
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 
 import pytest
 
 from app import summary_cache
+from app.db import get_engine
+from app.models import Command, CommandStatus
+from app.routers import agent as agent_router
 from app.routers import sites
 from tests.agent_fixtures import PC, PHONE, ROUTER, batch, sample, scan
 
@@ -66,6 +71,64 @@ def test_trusting_a_device_shows_at_once(client, ana, agent, home):
     r = client.patch(f"{API}/devices/{phone['id']}", json={"trusted": True}, headers=ana.h)
     assert r.status_code == 200, r.text
     assert summary(client, ana, home["id"])["needs_review"] == 0
+
+
+def long_poll(client, agent, monkeypatch, during):
+    """Run a 3 s long-poll on a fake clock, calling `during(second)` at each of its waits."""
+    now = [0.0]
+
+    def sleep(seconds):
+        during(int(now[0]))
+        now[0] += seconds
+
+    fake = SimpleNamespace(monotonic=lambda: now[0], sleep=sleep)
+    monkeypatch.setattr(agent_router, "time", fake)
+    r = client.get(f"{API}/agent/commands?wait=3", headers=agent["h"])
+    assert r.status_code == 200, r.text
+    return r.json()["commands"]
+
+
+def cached(site):
+    return summary_cache.get_or_compute(site, lambda: b"recomputed")
+
+
+def test_a_quiet_long_poll_keeps_the_cache(client, agent, monkeypatch):
+    site, seen = uuid.uuid4(), []
+
+    def during(second):
+        if second == 0:  # after the heartbeat commit, which is a real write
+            summary_cache.get_or_compute(site, lambda: b"cached")
+        seen.append(cached(site))
+
+    assert long_poll(client, agent, monkeypatch, during) == []
+    assert seen == [b"cached"] * 3 and cached(site) == b"cached"
+
+
+@pytest.mark.parametrize("age", [timedelta(0), timedelta(minutes=3)], ids=["picked", "expired"])
+def test_a_long_poll_that_changes_a_command_clears_the_cache(
+    client, agent, home, monkeypatch, age
+):
+    site = uuid.uuid4()
+
+    def during(second):
+        if second == 0:
+            summary_cache.get_or_compute(site, lambda: b"cached")
+            with get_engine().begin() as conn:  # not through a Session: doesn't clear the cache
+                conn.execute(
+                    Command.__table__.insert().values(
+                        id=uuid.uuid4(),
+                        site_id=uuid.UUID(home["id"]),
+                        type="scan",
+                        params={},
+                        status=CommandStatus.pending,
+                        created_at=datetime.now(UTC) - age,
+                    )
+                )
+            assert cached(site) == b"cached"
+
+    picked = long_poll(client, agent, monkeypatch, during)
+    assert len(picked) == (1 if age == timedelta(0) else 0)
+    assert cached(site) == b"recomputed"
 
 
 def test_the_role_check_runs_on_a_cached_summary(client, ana, eve, home):

@@ -147,3 +147,17 @@ def test_a_whole_site_check_skips_offline_devices_and_reused_addresses(client, a
     ).json()
     by_ip = {t["ip"]: t["mac"] for t in cmd["params"]["targets"]}
     assert by_ip[ROUTER[1]] == ROUTER[0] and len(cmd["params"]["targets"]) == 2
+
+
+def test_a_port_reported_twice_in_one_batch_is_stored_once(client, agent):
+    ingest(client, agent, devices=scan(ROUTER, PC))
+    twice = [(PC[0], 445, "smb"), (PC[0], 445, "microsoft-ds")]
+    out = ingest(
+        client,
+        agent,
+        port_findings=[{"mac": m, "port": p, "service": s} for m, p, s in twice],
+        port_checks=[check([ROUTER[0], PC[0]], *twice)],
+    )
+    assert out["port_findings"] == 2  # one per report, each deduplicated
+    assert open_findings() == {(445, "microsoft-ds")}  # the last one wins
+    assert len(risky_alerts()) == 1

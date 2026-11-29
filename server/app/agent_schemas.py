@@ -5,7 +5,7 @@ import uuid
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
-from pydantic import AfterValidator, BaseModel, Field, IPvAnyAddress
+from pydantic import AfterValidator, AwareDatetime, BaseModel, Field, IPvAnyAddress
 
 from app.models import CommandStatus, OutageCause, Target
 
@@ -46,7 +46,7 @@ class NetInfo(BaseModel):
 
 
 class SampleIn(BaseModel):
-    ts: datetime
+    ts: AwareDatetime
     target: Target
     ip: IPvAnyAddress
     rtt_ms: float | None = Field(default=None, ge=0, le=60_000)
@@ -61,8 +61,8 @@ class DeviceIn(BaseModel):
 
 
 class OutageIn(BaseModel):
-    started_at: datetime
-    ended_at: datetime | None = None
+    started_at: AwareDatetime
+    ended_at: AwareDatetime | None = None
     cause: OutageCause = OutageCause.unknown
 
 
@@ -75,7 +75,7 @@ class PortFindingIn(BaseModel):
 class PortCheckIn(BaseModel):
     """One port check: which devices and ports were tried, and which answered."""
 
-    checked_at: datetime
+    checked_at: AwareDatetime
     ports: list[int] = Field(max_length=20)
     macs: list[Mac] = Field(max_length=2_000, description="Every device that was tried")
     open: list[PortFindingIn] = Field(default_factory=list, max_length=2_000)
@@ -84,14 +84,14 @@ class PortCheckIn(BaseModel):
 class DiagnoseIn(BaseModel):
     """A diagnose the agent ran on its own at the start of an outage (plan, Section 3.4)."""
 
-    finished_at: datetime
+    finished_at: AwareDatetime
     result: dict = Field(description="Same shape as a diagnose command's result")
 
 
 class IngestIn(BaseModel):
     batch_id: uuid.UUID = Field(description="Random per batch; a resent batch is stored once")
     agent_version: Version
-    sent_at: datetime
+    sent_at: AwareDatetime
     netinfo: NetInfo | None = None
     samples: list[SampleIn] = Field(default_factory=list, max_length=20_000)
     devices: list[DeviceIn] = Field(default_factory=list, max_length=2_000)
@@ -107,7 +107,9 @@ class IngestIn(BaseModel):
 class IngestOut(BaseModel):
     status: Literal["stored", "duplicate"]
     samples: int = 0
-    rejected_samples: int = Field(0, description="Stamped more than 5 min in the future")
+    rejected_samples: int = Field(
+        0, description="Stamped more than 5 min in the future or more than 8 days ago"
+    )
     devices: int = 0
     new_devices: int = 0
     outages: int = 0
