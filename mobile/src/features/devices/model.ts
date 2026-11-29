@@ -29,9 +29,10 @@ export function presence(d: Device, stale = false): { tone: ChipTone; label: str
   return d.online ? { tone: 'ok', label: 'Online' } : { tone: 'neutral', label: 'Offline' };
 }
 
-/** "Apple · 192.168.1.23", leaving out what isn't known. */
+/** "192.168.1.23 · Apple", leaving out what isn't known. The address comes first: when the row
+ * runs out of room, a long maker's name is cut, not the address (harden pass, #96). */
 export function facts(d: Device): string {
-  return [d.is_agent ? 'This PC, runs the agent' : null, d.vendor, d.ip].filter(Boolean).join(' · ') || d.mac;
+  return [d.is_agent ? 'This PC, runs the agent' : null, d.ip, d.vendor].filter(Boolean).join(' · ') || d.mac;
 }
 
 /** Randomized (locally administered) hardware addresses: the second hex digit is 2, 6, A or E. */
