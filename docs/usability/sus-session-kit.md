@@ -11,7 +11,7 @@ are merged, and note the app version and date in the results.
 
 **Participants.** Five people who haven't used KinLAN, ideally a mix close to PRODUCT.md's
 users: one or two "caretakers" (the person others ask about the Wi-Fi), the rest everyday
-members. Classmates, dorm-mates or family are fine. Record each as P1 to P5 only: no names or
+members. Classmates, dorm-mates or housemates are fine. Record each as P1 to P5 only: no names or
 e-mail addresses in the results.
 
 **Set up once:**
