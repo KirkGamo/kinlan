@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import contextlib
 import csv
-import filecmp
 import io
 import os
 import shutil
@@ -80,9 +79,23 @@ def needs_update(home: Path | None = None, exe: Path | None = None) -> bool:
     try:
         if exe.resolve() == target.resolve():
             return False
-        return not target.exists() or not filecmp.cmp(exe, target, shallow=False)
+        return not target.exists() or not _same_bytes(exe, target)
     except OSError:
         return True
+
+
+def _same_bytes(a: Path, b: Path) -> bool:
+    """Compare the two files' contents. Not filecmp.cmp: it caches by size and modified time, so
+    an exe replaced within the same second by one of the same size would read as unchanged."""
+    if a.stat().st_size != b.stat().st_size:
+        return False
+    with a.open("rb") as fa, b.open("rb") as fb:
+        while True:
+            ca, cb = fa.read(1 << 20), fb.read(1 << 20)
+            if ca != cb:
+                return False
+            if not ca:
+                return True
 
 
 def launcher(home: Path | None = None) -> tuple[Path, str]:
