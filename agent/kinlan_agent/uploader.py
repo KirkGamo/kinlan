@@ -109,6 +109,8 @@ class Uploader:
         self.token = token
         self.client = client or httpx.Client(timeout=30)
         self.batch_size = batch_size
+        self.full_batch_size = batch_size
+        self._isolating = False  # halving a rejected batch to find the row the server refuses
         self.version = version
         self.scan_interval_s = scan_interval_s
         self._wake = threading.Event()
@@ -160,6 +162,7 @@ class Uploader:
         if r.is_success:
             self._done(batch)
             self.failures = 0
+            self._end_isolating()
             self.buffer.set_meta(LAST_UPLOAD_KEY, datetime.now(UTC).isoformat())
             return Outcome.SENT
         if r.status_code in (401, 426):
@@ -170,16 +173,34 @@ class Uploader:
             self.buffer.set_meta(INFLIGHT_KEY, None)  # re-cut a smaller batch
             self.batch_size = max(1, len(batch.items) // 2)
             return Outcome.RETRY
-        if 400 <= r.status_code < 500 and r.status_code != 429:
-            # The server will never accept these rows; drop them so the outbox can't jam.
-            log.error(
-                "server rejected %d items (%s); dropping them", len(batch.items), _error_message(r)
-            )
+        if r.status_code in (400, 422):
+            # The server will never accept something in this batch. Halve it until the bad row
+            # is alone, so its neighbours still go, then drop just that row.
+            if len(batch.items) > 1:
+                log.warning(
+                    "server rejected %d items (%s); splitting the batch",
+                    len(batch.items),
+                    _error_message(r),
+                )
+                self.buffer.set_meta(INFLIGHT_KEY, None)
+                self.batch_size = max(1, len(batch.items) // 2)
+                self._isolating = True
+                return Outcome.RETRY
+            log.error("server rejected an item (%s); dropping it", _error_message(r))
             self._done(batch)
+            self._end_isolating()
             return Outcome.SENT
+        # Anything else (403 from a proxy, 404 from a wrong address, 408, 429, 5xx) may pass
+        # later: keep every row and try again after a backoff.
         self.failures += 1
-        log.info("server busy or down (HTTP %s); will retry", r.status_code)
+        log.info("server busy, down or unreachable (HTTP %s); will retry", r.status_code)
         return Outcome.RETRY
+
+    def _end_isolating(self) -> None:
+        """Back to full batches once a split batch went through or its bad row is gone."""
+        if self._isolating:
+            self._isolating = False
+            self.batch_size = self.full_batch_size
 
     def wake(self) -> None:
         """The network is back: try now, and start any later backoff from the beginning.
@@ -194,7 +215,12 @@ class Uploader:
     def run(self, stop: threading.Event, interval_s: float = 30.0) -> None:
         """Upload until ``stop`` is set: drain the backlog, then one batch per interval."""
         while not stop.is_set():
-            outcome = self.send_once()
+            try:
+                outcome = self.send_once()
+            except Exception:  # a bad reply or a buffer error must not end uploads for good
+                log.exception("upload attempt failed; will retry")
+                self.failures += 1
+                outcome = Outcome.RETRY
             if outcome is Outcome.STOP:
                 return
             if outcome is Outcome.SENT and self.buffer.count():

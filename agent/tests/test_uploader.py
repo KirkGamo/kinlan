@@ -128,6 +128,85 @@ def test_rows_the_server_will_never_accept_are_dropped_so_the_outbox_cannot_jam(
     assert up.send_once() is Outcome.SENT and buffer.count() == 0
 
 
+@pytest.mark.parametrize("status", [403, 404, 408, 409])
+def test_other_client_errors_keep_every_row_and_back_off(buffer, status):
+    """A proxy's 403 or a 404 from a wrong address says nothing about the rows themselves."""
+    buffer.add_many("sample", [sample(i) for i in range(5)])
+    server = FakeServer(status, status)
+    up = uploader(buffer, server)
+    assert up.send_once() is Outcome.RETRY and up.send_once() is Outcome.RETRY
+    assert buffer.count() == 5 and up.failures == 2
+    assert server.batches[0]["batch_id"] == server.batches[1]["batch_id"]
+    assert up.send_once() is Outcome.SENT and buffer.count() == 0
+
+
+class RejectsOneRow(FakeServer):
+    """Answers 422 to any batch holding the sample with the given second."""
+
+    def __init__(self, bad: int):
+        super().__init__()
+        self.bad = f"2026-11-20T10:00:{bad:02d}Z"
+
+    def handler(self, request: httpx.Request) -> httpx.Response:
+        body = json.loads(gzip.decompress(request.content))
+        self.batches.append(body)
+        if any(s["ts"] == self.bad for s in body["samples"]):
+            return httpx.Response(422, json={"error": {"code": "x", "message": "bad row"}})
+        return httpx.Response(200, json={"status": "stored"})
+
+
+def test_a_rejected_batch_is_split_until_only_the_bad_row_is_dropped(buffer):
+    buffer.add_many("sample", [sample(i) for i in range(8)])
+    server = RejectsOneRow(bad=5)
+    up = uploader(buffer, server, batch_size=8)
+    for _ in range(20):
+        if up.send_once() is Outcome.EMPTY:
+            break
+    accepted = [
+        s["ts"]
+        for b in server.batches
+        if all(x["ts"] != server.bad for x in b["samples"])
+        for s in b["samples"]
+    ]
+    assert buffer.count() == 0 and up.failures == 0
+    assert sorted(accepted) == [sample(i)["ts"] for i in range(8) if i != 5]
+    assert server.batches[-2]["samples"] == [sample(5)]  # rejected alone, then dropped
+    assert up.batch_size == 8  # full batches again once the bad row is gone
+
+
+def test_a_rejected_single_row_is_dropped_and_full_batches_resume(buffer):
+    buffer.add_many("sample", [sample(i) for i in range(4)])
+    up = uploader(buffer, RejectsOneRow(bad=0), batch_size=4)
+    assert up.send_once() is Outcome.RETRY and up.batch_size == 2
+    assert up.send_once() is Outcome.RETRY and up.batch_size == 1
+    assert up.send_once() is Outcome.SENT and buffer.count() == 3  # only the bad row went
+    assert up.batch_size == 4
+    assert up.send_once() is Outcome.SENT and buffer.count() == 0
+
+
+def test_run_survives_an_unexpected_error_and_backs_off(buffer):
+    buffer.add("sample", sample(0))
+    up = uploader(buffer, FakeServer())
+    stop = threading.Event()
+    calls, original = [], up.send_once
+
+    def flaky():
+        calls.append(time.monotonic())
+        if len(calls) == 1:
+            raise ValueError("bad JSON")
+        outcome = original()
+        stop.set()
+        return outcome
+
+    up.send_once = flaky
+    up.backoff_s = lambda: 0.05
+    worker = threading.Thread(target=up.run, args=(stop, 60.0))
+    worker.start()
+    worker.join(5)
+    assert not worker.is_alive() and len(calls) == 2 and buffer.count() == 0
+    assert calls[1] - calls[0] >= 0.04  # it waited instead of spinning
+
+
 def test_too_large_batches_are_split(buffer):
     buffer.add_many("sample", [sample(i) for i in range(8)])
     server = FakeServer(413)

@@ -1,12 +1,13 @@
 """The cloud runner: monitor ticks into the outbox, outages, scans and commands (with fakes)."""
 
 import ipaddress
+import threading
 from datetime import UTC, datetime
 
 import httpx
 import pytest
 
-from kinlan_agent import diagnose, discovery, netinfo, pingtest, portcheck
+from kinlan_agent import diagnose, discovery, netinfo, pingtest, portcheck, runner
 from kinlan_agent.buffer import Buffer
 from kinlan_agent.config import AgentConfig
 from kinlan_agent.icmp import EchoReply
@@ -209,6 +210,41 @@ def test_poller_runs_commands_and_reports_results(buffer):
     assert poller.poll_once() is True
     assert reported["url"].endswith("/api/v1/agent/commands/c-1/result")
     assert reported["body"]["ok"] is True and reported["body"]["result"]["root_cause_step"] == 4
+
+
+def test_poller_survives_an_unexpected_reply_and_backs_off(buffer, monkeypatch):
+    """JSON ``null``, a command without an id: logged and retried, never the end of polling."""
+    rt = Runtime(at_home(), buffer, deps(Net()))
+    rt.start()
+    stop, polls, naps = threading.Event(), [], []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            polls.append(1)
+            replies = [None, {"commands": [{"type": "diagnose"}]}, {"commands": []}]
+            reply = replies[len(polls) - 1] if len(polls) <= len(replies) else {"commands": []}
+            if len(polls) >= 3:
+                stop.set()
+            return httpx.Response(200, json=reply)
+        return httpx.Response(200, json={})
+
+    def fake_nap(stop_event, wake, seconds):
+        naps.append(seconds)
+        return False
+
+    monkeypatch.setattr(runner, "nap", fake_nap)
+    poller = CommandPoller(
+        rt,
+        "https://api.example",
+        "tok",
+        wait_s=0,
+        client=httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+    worker = threading.Thread(target=poller.run, args=(stop,))
+    worker.start()
+    worker.join(5)
+    assert not worker.is_alive() and len(polls) == 3
+    assert naps == [5.0, 10.0]  # each bad reply waited, longer each time
 
 
 def test_the_internet_coming_back_wakes_the_uploader(buffer):
