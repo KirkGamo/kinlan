@@ -9,7 +9,7 @@ from sqlalchemy.exc import IntegrityError
 from app.deps import DB, CurrentUser
 from app.errors import ApiError
 from app.models import Membership, RefreshToken, Role, User
-from app.ratelimit import limiter
+from app.ratelimit import ip_key, limiter
 from app.schemas import ErrorOut, LoginIn, RefreshIn, RegisterIn, TokenPair, UserOut
 from app.security import (
     ACCESS_TTL,
@@ -46,7 +46,7 @@ def _issue_tokens(db: DB, user: User) -> tuple[TokenPair, RefreshToken]:
     response_model=TokenPair,
     responses={409: {"model": ErrorOut}},
 )
-@limiter.limit("5/minute")
+@limiter.limit("5/minute", key_func=ip_key)
 def register(request: Request, body: RegisterIn, db: DB) -> TokenPair:
     """Create an account and sign in."""
     user = User(
@@ -66,7 +66,7 @@ def register(request: Request, body: RegisterIn, db: DB) -> TokenPair:
 @router.post(
     "/auth/login", tags=["auth"], response_model=TokenPair, responses={429: {"model": ErrorOut}}
 )
-@limiter.limit("10/minute")
+@limiter.limit("10/minute", key_func=ip_key)
 def login(request: Request, body: LoginIn, db: DB) -> TokenPair:
     """Sign in with email and password. A wrong email and a wrong password look the same."""
     user = db.scalar(select(User).where(User.email == body.email))
@@ -78,7 +78,7 @@ def login(request: Request, body: LoginIn, db: DB) -> TokenPair:
 
 
 @router.post("/auth/refresh", tags=["auth"], response_model=TokenPair)
-@limiter.limit("30/minute")
+@limiter.limit("30/minute", key_func=ip_key)
 def refresh(request: Request, body: RefreshIn, db: DB) -> TokenPair:
     """Swap a refresh token for a new pair. Each refresh token works once; reusing an old one
     signs the account out everywhere, because it means the token was copied."""

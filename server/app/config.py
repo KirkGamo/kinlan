@@ -23,6 +23,10 @@ class Settings(BaseSettings):
     cors_origins: list[str] = ["http://localhost:8081"]
     expo_access_token: str | None = None
     run_jobs: bool = True  # scheduled jobs; set RUN_JOBS=false on extra instances
+    # Proxies in front of the API that append the caller's address to X-Forwarded-For (Render:
+    # 1). The address is read that many entries from the right: entries further left come from
+    # the caller and can be forged. 0 (local development) uses the connection's own address.
+    trusted_proxy_hops: int = 0
 
     @field_validator("database_url", "database_url_unpooled")
     @classmethod

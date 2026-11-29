@@ -15,7 +15,7 @@ services:
     buildCommand: pip install -r requirements.txt && (python -m app.reports || echo "report warm-up skipped")
     # Free instances have no pre-deploy step, so migrations run before the server starts.
     # One process only: the scheduled jobs (heartbeats, rollups, retention) run inside it.
-    startCommand: alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips "*"
+    startCommand: alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /healthz
     envVars:
       - key: ENV
@@ -32,6 +32,10 @@ services:
         value: '["http://localhost:8081","https://kinlan-web.onrender.com"]'
       - key: RUN_JOBS
         value: "true"
+      # Render's proxy appends the caller's address to X-Forwarded-For; the rate limits read
+      # that entry, not the left-hand ones a caller can send (app/ratelimit.py).
+      - key: TRUSTED_PROXY_HOPS
+        value: "1"
 
   # The app's web build (issue #92): a single-page export of mobile/, served as static files.
   # Every path falls back to index.html so links like /site and /report open in the app.

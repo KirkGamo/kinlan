@@ -83,3 +83,76 @@ def test_ingest_bodies_are_capped_at_1_mb_after_decompression(client, agent, lim
     )
     assert r.status_code == 413
     assert r.json()["error"]["code"] == "body_too_large"
+
+
+# ---------------------------------------------------------------- routes without a sign-in
+
+WRONG_LOGIN = {"email": "nobody@example.com", "password": "not the password"}
+
+
+def _pair_body(code: str) -> dict:
+    return {"code": code, "hostname": "DESKTOP-01", "os": "Windows 11", "agent_version": "0.1.0"}
+
+
+@pytest.fixture
+def behind_render(monkeypatch):
+    """As on Render: one proxy appends the caller's address to X-Forwarded-For."""
+    from app.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "trusted_proxy_hops", 1)
+
+
+def test_made_up_bearer_tokens_dont_get_their_own_sign_in_budget(client, limits_on):
+    for i in range(10):
+        r = client.post(
+            f"{API}/auth/login", json=WRONG_LOGIN, headers={"Authorization": f"Bearer made-up-{i}"}
+        )
+        assert r.status_code == 401, r.text
+    assert_rate_limited(
+        client.post(f"{API}/auth/login", json=WRONG_LOGIN, headers={"Authorization": "Bearer x"})
+    )
+
+
+def test_a_forged_forwarded_address_doesnt_get_its_own_budget(client, behind_render, limits_on):
+    """The caller writes the left of X-Forwarded-For; Render appends the real address."""
+    def login(forged: str, real: str = "198.51.100.7"):
+        headers = {"X-Forwarded-For": f"{forged}, {real}"}
+        return client.post(f"{API}/auth/login", json=WRONG_LOGIN, headers=headers)
+
+    for i in range(10):
+        assert login(f"203.0.113.{i}").status_code == 401
+    assert_rate_limited(login("203.0.113.99"))
+    # Someone else (another real address) still signs in.
+    assert login("203.0.113.1", real="198.51.100.8").status_code == 401
+
+
+def test_made_up_bearer_tokens_dont_get_their_own_pairing_budget(client, limits_on):
+    for i in range(10):
+        r = client.post(
+            f"{API}/agent/pair",
+            json=_pair_body("000000"),
+            headers={"Authorization": f"Bearer made-up-{i}"},
+        )
+        assert r.status_code == 404, r.text
+    assert_rate_limited(client.post(f"{API}/agent/pair", json=_pair_body("000000")))
+
+
+def test_wrong_pairing_codes_are_capped_across_every_address(
+    client, ana, home, behind_render, limits_on
+):
+    """60 wrong codes a minute from anywhere, so guessing a live 6-digit code stays hopeless
+    however many addresses an attacker has. Pairing then waits a minute for everyone."""
+    code = client.post(f"{API}/sites/{home['id']}/pairing-code", headers=ana.h).json()["code"]
+    wrong = "000000" if code != "000000" else "000001"
+    for i in range(60):
+        r = client.post(
+            f"{API}/agent/pair",
+            json=_pair_body(wrong),
+            headers={"X-Forwarded-For": f"198.51.100.{i}"},
+        )
+        assert r.status_code == 404, r.text
+    r = client.post(
+        f"{API}/agent/pair", json=_pair_body(code), headers={"X-Forwarded-For": "192.0.2.1"}
+    )
+    assert r.status_code == 429
+    assert r.json()["error"]["code"] == "pairing_busy"
