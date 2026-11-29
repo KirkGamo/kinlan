@@ -89,6 +89,24 @@ export function useUpdateDevice(deviceId: string, siteId: string, members: Membe
   });
 }
 
+export type DeviceReview = { device_ids: string[]; trusted?: boolean; owner_user_id?: string | null };
+
+/**
+ * Several devices at once (#96: 37 new ones, a sheet each): mark them trusted and/or say whose
+ * they are, in one request. Refreshes the site (its devices, summary and alerts) afterwards.
+ */
+export function useReviewDevices(siteId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: DeviceReview) =>
+      api<{ updated: number }>(`/sites/${siteId}/devices/review`, { method: 'POST', body }),
+    onSettled: (_data, _error, body) => {
+      void client.invalidateQueries({ queryKey: keys.site(siteId) });
+      for (const id of body.device_ids) void client.invalidateQueries({ queryKey: keys.device(id) });
+    },
+  });
+}
+
 /** What the server will return, as far as the app can tell before it answers. */
 function applyPatch<T extends Device>(d: T, patch: DevicePatch, members: Member[]): T {
   const next: T = { ...d };
