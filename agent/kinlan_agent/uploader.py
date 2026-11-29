@@ -173,7 +173,7 @@ class Uploader:
             self.buffer.set_meta(INFLIGHT_KEY, None)  # re-cut a smaller batch
             self.batch_size = max(1, len(batch.items) // 2)
             return Outcome.RETRY
-        if r.status_code in (400, 422):
+        if r.status_code in (400, 413, 422):  # 413 reaches here only for a single item
             # The server will never accept something in this batch. Halve it until the bad row
             # is alone, so its neighbours still go, then drop just that row.
             if len(batch.items) > 1:

@@ -216,6 +216,13 @@ def test_too_large_batches_are_split(buffer):
     assert len(server.batches[1]["samples"]) == 4 and buffer.count() == 4
 
 
+def test_a_single_item_too_large_is_dropped_so_the_outbox_cant_jam(buffer):
+    buffer.add_many("sample", [sample(0)])
+    up = uploader(buffer, FakeServer(413), batch_size=1)
+    assert up.send_once() is Outcome.SENT
+    assert buffer.count() == 0
+
+
 def test_payload_groups_outbox_kinds():
     from kinlan_agent.uploader import Batch
 
