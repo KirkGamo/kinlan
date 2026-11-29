@@ -187,6 +187,9 @@ class CommandPoller:
             except PermissionError:
                 log.error("server refused this agent's command polling; stopping it")
                 return
+            except Exception:  # a bad reply must not end command polling for good
+                log.exception("command poll failed; will retry")
+                outcome = None
             if outcome is None:
                 woken = nap(stop, self._wake, delay)
                 delay = 5.0 if woken else min(60.0, delay * 2)
@@ -297,7 +300,9 @@ class Runtime:
                 self._site(),
                 homenet.home_description(self.config),
             )
-        if was is Where.HOME:
+        if state is not Where.HOME:
+            # Leaving the site's network, or starting up elsewhere with an outage left open from
+            # before (the PC was carried away mid-outage): either way it wasn't the site's outage.
             self._forget_open_outage()
         return state
 

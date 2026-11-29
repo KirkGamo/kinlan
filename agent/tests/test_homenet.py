@@ -2,7 +2,7 @@
 
 import ipaddress
 from dataclasses import replace
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -125,6 +125,33 @@ def test_it_starts_when_the_pc_comes_home_and_stops_when_it_leaves(buffer):
     # (seen Nov 26: "Router not responding" stuck in the app after switching to a hotspot).
     assert [i.kind for i in buffer.peek(100)] == ["sample", "sample"]
     assert all(i.payload["ok"] for i in buffer.peek(100))
+
+
+@pytest.mark.parametrize("settings", [at_home(), AgentConfig(site_name="Home")])
+def test_an_outage_left_open_is_forgotten_if_the_pc_starts_elsewhere(buffer, settings):
+    """The laptop was carried away mid-outage and restarted on another network (or one this
+    site doesn't know): the outage it left open wasn't the site's, so it doesn't stay open."""
+    buffer.open_outage(datetime(2026, 11, 20, 9, 41, tzinfo=UTC), "lan")
+    laptop = Laptop()
+    laptop.go(SCHOOL)
+    rt = runtime(buffer, laptop, settings=settings)
+    rt.start()
+    assert rt.where in (Where.AWAY, Where.UNSET)
+    assert buffer.current_outage() is None and rt.open_outage_id is None
+    assert rt.monitor.detector.current is None
+    laptop.go(INFO)
+    if settings.home_gateway_mac:
+        assert rt.check_network() is Where.HOME
+        assert buffer.current_outage() is None and buffer.count() == 0
+
+
+def test_an_outage_left_open_at_home_is_resumed(buffer):
+    started = datetime(2026, 11, 20, 9, 41, tzinfo=UTC)
+    outage_id = buffer.open_outage(started, "isp")
+    rt = runtime(buffer, Laptop())
+    rt.start()
+    assert rt.where is Where.HOME and rt.open_outage_id == outage_id
+    assert rt.monitor.detector.current.started_at == started
 
 
 def test_a_network_switch_is_noticed_before_the_next_measurement(buffer):
