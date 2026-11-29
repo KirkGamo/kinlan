@@ -1,7 +1,7 @@
-import { StyleSheet, View } from 'react-native';
+import { View } from 'react-native';
 
 import { Text } from '@/components/ui';
-import { colors } from '@/theme';
+import { makeStyles } from '@/theme';
 
 export function initials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -14,6 +14,7 @@ export function initials(name: string): string {
 
 /** Initials on a circle (brand.md): you are yellow, everyone else is grey. Never a status colour. */
 export function Avatar({ name, me, size = 40 }: { name: string; me?: boolean; size?: number }) {
+  const styles = useStyles();
   return (
     <View style={[styles.avatar, { width: size, height: size, borderRadius: size / 2 }, me ? styles.me : styles.other]}>
       <Text role="labelSmall" color={me ? 'onYellow' : 'text'}>
@@ -23,8 +24,8 @@ export function Avatar({ name, me, size = 40 }: { name: string; me?: boolean; si
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles(({ colors }) => ({
   avatar: { alignItems: 'center', justifyContent: 'center' },
   me: { backgroundColor: colors.yellow },
   other: { backgroundColor: colors.raised },
-});
+}));

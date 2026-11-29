@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, RefreshControl, StyleSheet, View } from 'react-native';
+import { Pressable, RefreshControl, View } from 'react-native';
 import Animated, { FadeIn, LinearTransition, SlideOutRight, useReducedMotion } from 'react-native-reanimated';
 
 import { useAcknowledge, useAlerts, type Alert } from '@/api/alerts';
@@ -12,7 +12,7 @@ import { SiteHeader } from '@/features/overview/site-header';
 import { useNow } from '@/hooks/use-now';
 import { SwipeToAck } from '@/features/alerts/swipe-to-ack';
 import { haptics } from '@/haptics';
-import { colors, motion, radius, size, space } from '@/theme';
+import { motion, radius, size, space, makeStyles, useTheme } from '@/theme';
 
 /** Severity as icon + word (never colour alone); "back online" reads as good news. */
 function severity(a: Alert): { tone: ChipTone; label: string } {
@@ -34,10 +34,11 @@ function deviceOf(a: Alert): string | null {
  * repeats within 30 minutes, so the list shows exactly what it sends.
  */
 export default function AlertsScreen() {
+  const styles = useStyles();
   const tab = useTabData();
   if (tab.state === 'loading') {
     return (
-      <Screen>
+      <Screen title="Alerts">
         <Card style={styles.center}>
           <Loader label="Loading" />
         </Card>
@@ -46,7 +47,7 @@ export default function AlertsScreen() {
   }
   if (tab.state === 'error') {
     return (
-      <Screen>
+      <Screen title="Alerts">
         <ErrorCard message={tab.message} onRetry={tab.retry} />
       </Screen>
     );
@@ -54,10 +55,7 @@ export default function AlertsScreen() {
   const { sites, site, canManage } = tab;
   if (!site) {
     return (
-      <Screen>
-        <Text role="titleLarge" accessibilityRole="header">
-          Alerts
-        </Text>
+      <Screen title="Alerts">
         <Card>
           <Text role="body" color="text2">
             No alerts. Add a site and pair its agent, and KinLAN will tell you when something needs attention.
@@ -70,6 +68,8 @@ export default function AlertsScreen() {
 }
 
 function Feed({ site, sites, canManage }: { site: Site; sites: Site[]; canManage: boolean }) {
+  const styles = useStyles();
+  const { colors } = useTheme();
   const open = useAlerts(site.id, 'open');
   const resolved = useAlerts(site.id, 'resolved');
   const ack = useAcknowledge(site.id);
@@ -180,8 +180,10 @@ function Feed({ site, sites, canManage }: { site: Site; sites: Site[]; canManage
   }
 
   return (
-    <Screen refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.yellow} colors={[colors.onYellow]} progressBackgroundColor={colors.yellow} />}>
-      <SiteHeader title="Alerts" site={site} sites={sites} sub={sub} onSwitch={selectSite} />
+    <Screen
+      title="Alerts"
+      header={<SiteHeader title="Alerts" site={site} sites={sites} sub={sub} onSwitch={selectSite} />}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.tint} colors={[colors.onYellow]} progressBackgroundColor={colors.yellow} />}>
       {open.data && resolved.data && (openItems.length || resolvedItems.length) ? (
         <Segmented
           label="Show alerts"
@@ -233,6 +235,7 @@ function AlertCard({
   ended?: string;
   children?: React.ReactNode;
 }) {
+  const styles = useStyles();
   const sev = severity(a);
   return (
     <View style={[styles.card, ended ? styles.resolved : null]}>
@@ -262,7 +265,7 @@ function AlertCard({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles(({ colors }) => ({
   center: { minHeight: size.loading, alignItems: 'center', justifyContent: 'center' },
   card: {
     backgroundColor: colors.card,
@@ -276,4 +279,4 @@ const styles = StyleSheet.create({
   pressed: { opacity: 0.7 },
   footer: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.s3, flexWrap: 'wrap' },
   actions: { flexDirection: 'row', gap: space.s2, flexShrink: 1 },
-});
+}));

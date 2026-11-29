@@ -67,7 +67,7 @@ export default function ReportScreen() {
   return (
     <FormScreen>
       <View style={styles.intro}>
-        <Text role="headline">{site ? `${site.name} report` : 'Network report'}</Text>
+        <Text role="title1">{site ? `${site.name} report` : 'Network report'}</Text>
         <Text role="body" color="text2">
           A PDF to keep, share with your internet provider or print. It covers:
         </Text>

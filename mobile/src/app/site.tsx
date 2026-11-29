@@ -1,6 +1,6 @@
 import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { View } from 'react-native';
 
 import { useSiteSummary, useSites } from '@/api/circles';
 import { useLatency, useOutages, type LatencyRange, type OutageEntry } from '@/api/overview';
@@ -11,7 +11,7 @@ import { LatencyChart } from '@/features/overview/latency-chart';
 import { LossBars } from '@/features/overview/loss-bars';
 import { ago, day, isStale, SLOW_MS } from '@/features/overview/model';
 import { useNow } from '@/hooks/use-now';
-import { colors, radius, size, space } from '@/theme';
+import { radius, size, space, makeStyles } from '@/theme';
 
 const RANGES: { key: LatencyRange; label: string }[] = [
   { key: '1h', label: '1 h' },
@@ -33,6 +33,7 @@ const DEFAULT_ALERT_PCT = 5;
  * every outage. Opened from the Overview's connection chart; any member can read it.
  */
 export default function SiteDetailScreen() {
+  const styles = useStyles();
   const { site: siteId } = useLocalSearchParams<{ site: string }>();
   const { circle } = useCurrentCircle();
   const site = useSites(circle?.id).data?.find((s) => s.id === siteId);
@@ -51,7 +52,7 @@ export default function SiteDetailScreen() {
   return (
     <FormScreen>
       <View style={styles.head}>
-        <Text role="headline">{site?.name ?? 'Connection'}</Text>
+        <Text role="title1">{site?.name ?? 'Connection'}</Text>
         <Text role="bodySmall" color="text2">
           {stale && s?.last_seen_at
             ? `Agent offline · last data ${ago(s.last_seen_at, now)}`
@@ -85,6 +86,7 @@ export default function SiteDetailScreen() {
 
 /** Every outage, newest first, 20 at a time: when, how long, and why in plain words. */
 function OutageLog({ siteId }: { siteId: string }) {
+  const styles = useStyles();
   const outages = useOutages(siteId);
   const items = outages.data?.pages.flatMap((p) => p.items) ?? [];
 
@@ -120,6 +122,7 @@ function OutageLog({ siteId }: { siteId: string }) {
 }
 
 function OutageRow({ o }: { o: OutageEntry }) {
+  const styles = useStyles();
   // The agent measures real outages (exact times and cause); the server can only say the agent
   // went quiet, which may be the PC switched off rather than the internet.
   const measured = o.detected_by === 'agent';
@@ -152,7 +155,7 @@ function duration(seconds: number): string {
   return h % 24 ? `${d} days ${h % 24} h` : `${d} days`;
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles(({ colors }) => ({
   head: { gap: space.s1 },
   switching: { opacity: 0.6 },
   center: { minHeight: size.loading, alignItems: 'center', justifyContent: 'center' },
@@ -168,4 +171,4 @@ const styles = StyleSheet.create({
     paddingVertical: space.s3,
   },
   rowText: { flex: 1, gap: 2 },
-});
+}));

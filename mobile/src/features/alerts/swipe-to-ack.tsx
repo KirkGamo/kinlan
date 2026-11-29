@@ -1,13 +1,12 @@
 import { useEffect, type ReactNode } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { View } from 'react-native';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
-import Svg, { Path } from 'react-native-svg';
 import { scheduleOnRN } from 'react-native-worklets';
 
-import { decorative, Text } from '@/components/ui';
+import { Icon, Text } from '@/components/ui';
 import { haptics } from '@/haptics';
-import { colors, motion, radius, space } from '@/theme';
+import { motion, radius, space, makeStyles, useTheme } from '@/theme';
 
 /** Past this share of the card's width, letting go acknowledges. */
 const ACK_AT = 0.4;
@@ -20,6 +19,8 @@ const BACK_MS = motion.reducedFade;
  * the card's Acknowledge button and its TalkBack action do the same. `failed` brings it back.
  */
 export function SwipeToAck({ onAck, failed, children }: { onAck: () => void; failed: boolean; children: ReactNode }) {
+  const styles = useStyles();
+  const { colors } = useTheme();
   const reduce = useReducedMotion();
   const x = useSharedValue(0);
   const width = useSharedValue(360);
@@ -62,9 +63,7 @@ export function SwipeToAck({ onAck, failed, children }: { onAck: () => void; fai
         width.set(e.nativeEvent.layout.width);
       }}>
       <Animated.View style={[styles.under, under]} importantForAccessibility="no-hide-descendants">
-        <Svg width={20} height={20} viewBox="0 0 24 24" {...decorative}>
-          <Path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z" fill={colors.text} />
-        </Svg>
+        <Icon name="checkmark" size={20} color={colors.text} weight={2.25} />
         <Text role="labelSmall">Acknowledge</Text>
       </Animated.View>
       <GestureDetector gesture={pan}>
@@ -74,7 +73,7 @@ export function SwipeToAck({ onAck, failed, children }: { onAck: () => void; fai
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles(({ colors }) => ({
   under: {
     position: 'absolute',
     top: 0,
@@ -89,4 +88,4 @@ const styles = StyleSheet.create({
     gap: space.s2,
     paddingHorizontal: space.card,
   },
-});
+}));

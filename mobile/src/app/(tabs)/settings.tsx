@@ -2,7 +2,7 @@ import * as Clipboard from 'expo-clipboard';
 import Constants from 'expo-constants';
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Platform, Pressable, Share, StyleSheet, Switch, View } from 'react-native';
+import { Platform, Pressable, Share, Switch, View } from 'react-native';
 
 import { useSites, type Circle, type Role, type Site } from '@/api/circles';
 import { useMembers, type Member } from '@/api/overview';
@@ -24,7 +24,7 @@ import { AccountButton, ROLE_WORD } from '@/features/account/account-sheet';
 import { Avatar } from '@/features/account/avatar';
 import { SITE_STATUS, siteStatusLine } from '@/features/overview/site-header';
 import { haptics, setHapticsEnabled, useHapticsEnabled } from '@/haptics';
-import { colors, radius, size, space } from '@/theme';
+import { radius, size, space, makeStyles, useTheme } from '@/theme';
 
 const ROLES: { key: Role; label: string }[] = [
   { key: 'viewer', label: 'Viewer' },
@@ -45,10 +45,11 @@ const ROLE_MEANS: Record<Role, string> = {
  * site the tabs show (owners and admins), and your account.
  */
 export default function SettingsScreen() {
+  const styles = useStyles();
   const { circles, circle } = useCurrentCircle();
   if (circles.isPending) {
     return (
-      <Screen>
+      <Screen title="Settings">
         <Card style={styles.center}>
           <Loader label="Loading" />
         </Card>
@@ -56,20 +57,23 @@ export default function SettingsScreen() {
     );
   }
   return (
-    <Screen>
-      <View style={styles.bar}>
-        <View style={styles.title}>
-          <Text role="titleLarge" accessibilityRole="header">
-            Settings
-          </Text>
-          {circle ? (
-            <Text role="bodySmall" color="text2">
-              {`${circle.name} · you’re ${YOU_ARE[circle.role]}`}
+    <Screen
+      title="Settings"
+      header={
+        <View style={styles.bar}>
+          <View style={styles.title}>
+            <Text role="largeTitle" accessibilityRole="header">
+              Settings
             </Text>
-          ) : null}
+            {circle ? (
+              <Text role="bodySmall" color="text2">
+                {`${circle.name} · you’re ${YOU_ARE[circle.role]}`}
+              </Text>
+            ) : null}
+          </View>
+          <AccountButton />
         </View>
-        <AccountButton />
-      </View>
+      }>
       {circle ? (
         <>
           {/* Keyed by Circle, so switching Circles closes any open sheet and resets the forms. */}
@@ -96,6 +100,7 @@ export default function SettingsScreen() {
 // ---------------------------------------------------------------- members and invites
 
 function MembersSection({ circle }: { circle: Circle }) {
+  const styles = useStyles();
   const members = useMembers(circle.id);
   useRefreshOnFocus(members.refetch); // someone may have joined since
   const me = useMe();
@@ -154,6 +159,7 @@ function MembersSection({ circle }: { circle: Circle }) {
 }
 
 function MemberSheet({ circle, member, onClose }: { circle: Circle; member: Member | null; onClose: () => void }) {
+  const styles = useStyles();
   const change = useChangeRole(circle.id);
   const remove = useRemoveMember(circle.id);
   const [confirm, setConfirm] = useState(false);
@@ -220,6 +226,7 @@ const canShare =
   Platform.OS !== 'web' || (typeof navigator !== 'undefined' && typeof navigator.share === 'function');
 
 function InviteSheet({ circle, open, onClose }: { circle: Circle; open: boolean; onClose: () => void }) {
+  const styles = useStyles();
   const invite = useCreateInvite(circle.id);
   const [role, setRole] = useState<Role>('viewer');
   const [copied, setCopied] = useState(false);
@@ -309,6 +316,7 @@ function InviteSheet({ circle, open, onClose }: { circle: Circle; open: boolean;
 // ---------------------------------------------------------------- sites
 
 function SitesSection({ circle }: { circle: Circle }) {
+  const styles = useStyles();
   const sites = useSites(circle.id);
   useRefreshOnFocus(sites.refetch);
   const manage = canManage(circle);
@@ -345,6 +353,7 @@ function SitesSection({ circle }: { circle: Circle }) {
 
 /** `now` is when the list was fetched, so "last heard from" matches the data it describes. */
 function SiteRow({ site, manage, now }: { site: Site; manage: boolean; now: number }) {
+  const styles = useStyles();
   const st = SITE_STATUS[site.status];
   const pair = site.status === 'pending' && manage;
   return (
@@ -383,6 +392,7 @@ const LOSS = [2, 5, 10].map((v) => ({ key: String(v), label: `${v}%` }));
 const OFFLINE = [120, 300, 600].map((v) => ({ key: String(v), label: `${v / 60} min` }));
 
 function AlertsSection({ circle }: { circle: Circle }) {
+  const styles = useStyles();
   const sites = useSites(circle.id);
   const site = useSelectedSite(sites.data);
   const settings = useAlertSettings(site?.id);
@@ -406,6 +416,8 @@ function AlertsSection({ circle }: { circle: Circle }) {
 }
 
 function Thresholds({ siteId, value, manage }: { siteId: string; value: AlertSettings; manage: boolean }) {
+  const styles = useStyles();
+  const { colors } = useTheme();
   const update = useUpdateAlertSettings(siteId);
   const pick = (options: { key: string }[], v: number) =>
     options.find((o) => Number(o.key) === Math.round(v))?.key ?? null;
@@ -463,6 +475,7 @@ function Thresholds({ siteId, value, manage }: { siteId: string; value: AlertSet
 }
 
 function Setting({ label, hint, children }: { label: string; hint: string; children: React.ReactNode }) {
+  const styles = useStyles();
   return (
     <View style={styles.setting}>
       <Text role="title">{label}</Text>
@@ -485,6 +498,8 @@ const PUSH_ROWS: { key: keyof NotificationSwitches; title: string; hint: string 
 
 /** Each member's own push switches for this Circle; any role can change their own. */
 function PushSection({ circle }: { circle: Circle }) {
+  const styles = useStyles();
+  const { colors } = useTheme();
   const switches = useNotificationSwitches(circle.id);
   const update = useUpdateNotificationSwitches(circle.id);
   return (
@@ -544,6 +559,8 @@ function PushSection({ circle }: { circle: Circle }) {
 
 /** The in-app Vibration switch: saved on this phone, on by default. */
 function VibrationSection() {
+  const styles = useStyles();
+  const { colors } = useTheme();
   const on = useHapticsEnabled();
   return (
     <>
@@ -575,6 +592,7 @@ function VibrationSection() {
 // ---------------------------------------------------------------- account
 
 function AccountSection({ circle }: { circle: Circle | undefined }) {
+  const styles = useStyles();
   const me = useMe();
   const { signOut } = useSession();
   const leave = useRemoveMember(circle?.id ?? '');
@@ -676,7 +694,7 @@ function AccountSection({ circle }: { circle: Circle | undefined }) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles(({ colors }) => ({
   center: { minHeight: size.loading, alignItems: 'center', justifyContent: 'center' },
   about: { alignItems: 'center', gap: space.s2, paddingTop: space.s8, paddingBottom: space.s2 },
   bar: { flexDirection: 'row', alignItems: 'flex-start', gap: space.s3 },
@@ -700,4 +718,4 @@ const styles = StyleSheet.create({
   setting: { gap: space.s2 },
   switchRow: { flexDirection: 'row', alignItems: 'center', gap: space.s3 },
   me: { flexDirection: 'row', alignItems: 'center', gap: space.s3 },
-});
+}));

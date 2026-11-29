@@ -1,12 +1,11 @@
 import { useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
-import Svg, { Path } from 'react-native-svg';
+import { Pressable, View } from 'react-native';
 
 import type { Site, SiteStatus } from '@/api/circles';
-import { decorative, Sheet, StatusChip, Text, type ChipTone } from '@/components/ui';
+import { Icon, Sheet, StatusChip, Text, type ChipTone } from '@/components/ui';
 import { AccountButton } from '@/features/account/account-sheet';
 import { ago } from '@/features/overview/model';
-import { colors, radius, size, space, touch, type } from '@/theme';
+import { radius, size, space, touch, type, makeStyles, useTheme } from '@/theme';
 
 export const SITE_STATUS: Record<SiteStatus, { tone: ChipTone; label: string }> = {
   online: { tone: 'ok', label: 'Online' },
@@ -40,6 +39,8 @@ export function SiteHeader({
   /** The screen's name; when set, the site moves to the subtitle. */
   title?: string;
 }) {
+  const styles = useStyles();
+  const { colors } = useTheme();
   const [open, setOpen] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const openSwitcher = () => {
@@ -48,16 +49,14 @@ export function SiteHeader({
   };
   const many = sites.length > 1;
   const chevron = (size: number, color: string) => (
-    <Svg width={size} height={size} viewBox="0 0 24 24" {...decorative}>
-      <Path d="M7 10l5 5 5-5z" fill={color} />
-    </Svg>
+    <Icon name="chevronDown" size={size} color={color} weight={2.25} />
   );
   return (
     <View style={styles.bar}>
       <View style={styles.head}>
         {title ? (
           <>
-            <Text role="titleLarge" accessibilityRole="header" numberOfLines={1}>
+            <Text role="largeTitle" accessibilityRole="header" numberOfLines={1}>
               {title}
             </Text>
             <Pressable
@@ -69,7 +68,7 @@ export function SiteHeader({
               <Text role="bodySmall" color={many ? 'text' : 'text2'} numberOfLines={1} shrink>
                 {site.name}
               </Text>
-              {many ? chevron(16, colors.text) : null}
+              {many ? chevron(14, colors.text) : null}
               <Text role="bodySmall" color="text2" tabular numberOfLines={1}>
                 {` · ${sub}`}
               </Text>
@@ -83,10 +82,10 @@ export function SiteHeader({
               accessibilityRole={many ? 'button' : 'header'}
               accessibilityLabel={many ? `${site.name}. Switch site` : site.name}
               style={({ pressed }) => [styles.name, pressed && styles.pressed]}>
-              <Text role="titleLarge" numberOfLines={1} shrink>
+              <Text role="largeTitle" numberOfLines={1} shrink>
                 {site.name}
               </Text>
-              {many ? chevron(20, colors.text) : null}
+              {many ? chevron(22, colors.tint) : null}
             </Pressable>
             <Text role="bodySmall" color="text2" tabular>
               {sub}
@@ -132,6 +131,7 @@ export function SiteHeader({
  * header (name, subtitle line, avatar), so nothing below moves when the real one arrives.
  */
 export function SiteHeaderSkeleton() {
+  const styles = useStyles();
   return (
     <View style={styles.bar} accessible={false}>
       <View style={styles.head}>
@@ -147,8 +147,8 @@ export function SiteHeaderSkeleton() {
   );
 }
 
-const styles = StyleSheet.create({
-  skelName: { width: 140, height: type.titleLarge.fontSize, borderRadius: radius.small, backgroundColor: colors.card },
+const useStyles = makeStyles(({ colors }) => ({
+  skelName: { width: 140, height: type.largeTitle.fontSize, borderRadius: radius.small, backgroundColor: colors.card },
   skelLine: { height: type.bodySmall.lineHeight, justifyContent: 'center' },
   skelSub: { width: 180, height: type.bodySmall.fontSize, borderRadius: radius.small, backgroundColor: colors.card },
   bar: { flexDirection: 'row', alignItems: 'flex-start', gap: space.s3 },
@@ -170,6 +170,6 @@ const styles = StyleSheet.create({
     borderWidth: 2,
     borderColor: 'transparent',
   },
-  current: { borderColor: colors.yellow },
+  current: { borderColor: colors.tint },
   rowText: { flex: 1, gap: 2 },
-});
+}));

@@ -1,13 +1,12 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Pressable, RefreshControl, StyleSheet, useWindowDimensions, View } from 'react-native';
-import Svg, { Path } from 'react-native-svg';
+import { Pressable, RefreshControl, useWindowDimensions, View } from 'react-native';
 
 import { useSiteSummary, type Circle, type Site } from '@/api/circles';
 import { useDevices, useMembers, type Device, type Member } from '@/api/overview';
 import { selectSite, useTabData } from '@/api/selection';
 import { useReviewDevices } from '@/api/devices';
-import { Button, Card, Chips, decorative, ErrorCard, Loader, Screen, SectionLabel, Segmented, StatusChip, Text } from '@/components/ui';
+import { Button, Card, Chips, ErrorCard, Icon, Loader, Screen, SectionLabel, Segmented, StatusChip, Text } from '@/components/ui';
 import { DeviceMap } from '@/features/devices/device-map';
 import { DeviceActions } from '@/features/devices/device-actions';
 import { DeviceSheet } from '@/features/devices/device-sheet';
@@ -20,7 +19,7 @@ import { useMe } from '@/api/session';
 import { SiteHeader } from '@/features/overview/site-header';
 import { useNow } from '@/hooks/use-now';
 import { haptics } from '@/haptics';
-import { colors, radius, size, space, touch } from '@/theme';
+import { radius, size, space, touch, makeStyles, useTheme } from '@/theme';
 
 type View_ = 'people' | 'status' | 'map';
 const VIEWS: { key: View_; label: string }[] = [
@@ -34,10 +33,11 @@ const VIEWS: { key: View_; label: string }[] = [
  * same devices, filter chips, and the device sheet. Every action on the map is also in the lists.
  */
 export default function DevicesScreen() {
+  const styles = useStyles();
   const tab = useTabData();
   if (tab.state === 'loading') {
     return (
-      <Screen>
+      <Screen title="Devices">
         <Card style={styles.center}>
           <Loader label="Loading" />
         </Card>
@@ -46,7 +46,7 @@ export default function DevicesScreen() {
   }
   if (tab.state === 'error') {
     return (
-      <Screen>
+      <Screen title="Devices">
         <ErrorCard message={tab.message} onRetry={tab.retry} />
       </Screen>
     );
@@ -54,10 +54,7 @@ export default function DevicesScreen() {
   const { circle, sites, site, canManage } = tab;
   if (!site) {
     return (
-      <Screen>
-        <Text role="titleLarge" accessibilityRole="header">
-          Devices
-        </Text>
+      <Screen title="Devices">
         <Card>
           <Text role="body" color="text2">
             No sites yet. Add a site on Overview, then pair a PC on it to see its devices.
@@ -68,8 +65,7 @@ export default function DevicesScreen() {
   }
   if (site.status === 'pending') {
     return (
-      <Screen>
-        <SiteHeader title="Devices" site={site} sites={sites} sub="Not paired yet" onSwitch={selectSite} />
+      <Screen title="Devices" header={<SiteHeader title="Devices" site={site} sites={sites} sub="Not paired yet" onSwitch={selectSite} />}>
         <Card>
           <Text role="title">No devices yet</Text>
           <Text role="body" color="text2">
@@ -88,6 +84,8 @@ export default function DevicesScreen() {
 }
 
 function Live({ circle, site, sites, canManage }: { circle: Circle; site: Site; sites: Site[]; canManage: boolean }) {
+  const styles = useStyles();
+  const { colors } = useTheme();
   const devices = useDevices(site.id);
   const members = useMembers(circle.id);
   const summary = useSiteSummary(site.id, true, 15_000);
@@ -255,6 +253,8 @@ function Live({ circle, site, sites, canManage }: { circle: Circle; site: Site; 
 
   return (
     <Screen
+      title="Devices"
+      header={<SiteHeader title="Devices" site={site} sites={sites} sub={sub} onSwitch={selectSite} />}
       fab={picking ? <ReviewBar count={picking.size} busy={review.isPending} error={review.isError ? review.error.message : null} onTrust={() => act({ trusted: true })} onShared={() => act({ trusted: true, owner_user_id: null })} /> : null}
       onReselectAtTop={() => {
         // Tapping Devices again at the top clears the filter.
@@ -262,8 +262,7 @@ function Live({ circle, site, sites, canManage }: { circle: Circle; site: Site; 
         haptics.tick();
         setFilter('all');
       }}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.yellow} colors={[colors.onYellow]} progressBackgroundColor={colors.yellow} />}>
-      <SiteHeader title="Devices" site={site} sites={sites} sub={sub} onSwitch={selectSite} />
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.tint} colors={[colors.onYellow]} progressBackgroundColor={colors.yellow} />}>
       {stale ? (
         <Card style={styles.stale}>
           <StatusChip tone="neutral" label="Offline" />
@@ -336,6 +335,7 @@ function byStatus(list: Device[]): Group[] {
 }
 
 function PersonHeader({ name, items, stale, me }: { name: string; items: Device[]; stale: boolean; me: boolean }) {
+  const styles = useStyles();
   const on = items.filter((d) => d.online).length;
   return (
     <View style={styles.person}>
@@ -365,6 +365,8 @@ function DeviceRow({
   onActions?: (rename: boolean) => void;
   onPing?: () => void;
 }) {
+  const styles = useStyles();
+  const { colors } = useTheme();
   const st = chip(d, stale);
   const canPing = !!d.ip && !stale;
   return (
@@ -408,9 +410,7 @@ function DeviceRow({
       ) : (
         <View style={[styles.icon, picked ? styles.checkOn : styles.checkOff]}>
           {picked ? (
-            <Svg width={20} height={20} viewBox="0 0 24 24" {...decorative}>
-              <Path d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z" fill={colors.onYellow} />
-            </Svg>
+            <Icon name="checkmark" size={18} color={colors.onYellow} weight={2.5} />
           ) : null}
         </View>
       )}
@@ -442,6 +442,7 @@ function ReviewHeader({
   onCancel: () => void;
   onAll: () => void;
 }) {
+  const styles = useStyles();
   return (
     <View>
       <View style={styles.reviewHead}>
@@ -485,6 +486,7 @@ function ReviewBar({
   onTrust: () => void;
   onShared: () => void;
 }) {
+  const styles = useStyles();
   const { width } = useWindowDimensions();
   return (
     <View style={[styles.bar, { width: width - 2 * space.gutter }]}>
@@ -497,7 +499,7 @@ function ReviewBar({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles(({ colors }) => ({
   center: { minHeight: size.loading, alignItems: 'center', justifyContent: 'center' },
   stale: { flexDirection: 'row', alignItems: 'center', gap: space.s3, paddingVertical: space.s3 },
   staleText: { flex: 1 },
@@ -530,4 +532,4 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
   },
-});
+}));

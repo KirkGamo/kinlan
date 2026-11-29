@@ -15,7 +15,7 @@ export default function OnboardingStart() {
     <FormScreen>
       <View style={styles.top}>
         <Mark width={96} />
-        <Text role="headline" align="center" accessibilityRole="header">
+        <Text role="title1" align="center" accessibilityRole="header">
           {first ? `Welcome, ${first}` : 'Welcome'}
         </Text>
         <Text role="body" color="text2" align="center">

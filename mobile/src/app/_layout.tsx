@@ -1,10 +1,11 @@
 import { QueryClientProvider } from '@tanstack/react-query';
 import { useFonts, type FontFamilyDefinition } from 'expo-font';
-import { DarkTheme, Stack, ThemeProvider } from 'expo-router';
+import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
+import * as SystemUI from 'expo-system-ui';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Platform, StyleSheet, View } from 'react-native';
+import { Platform, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { queryClient } from '@/api/query-client';
@@ -16,34 +17,47 @@ import { Button, FormScreen, Loader, Mark, Text } from '@/components/ui';
 import { BootSplash } from '@/features/boot/boot-splash';
 import { PushBridge } from '@/features/push/push-bridge';
 import { loadHapticsPref } from '@/haptics';
-import { colors, FONT_FAMILY, space } from '@/theme';
+import { FONT_FAMILY, makeStyles, space, themes, useScheme, useTheme, type Scheme, type Theme } from '@/theme';
 
 SplashScreen.preventAutoHideAsync();
 void loadHapticsPref();
 
-// Web: paint the page dark before React renders, so a dark app never flashes white.
+// Web: paint the page in the browser's appearance before React renders, so it never flashes.
 if (Platform.OS === 'web' && typeof document !== 'undefined') {
-  document.documentElement.style.backgroundColor = colors.bg;
-  document.documentElement.style.colorScheme = 'dark'; // the browser's scrollbars and controls too
-  document.body.style.backgroundColor = colors.bg;
+  const dark = typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches;
+  paintWebPage(dark ? 'dark' : 'light');
 }
 
-/** React Navigation's dark theme, re-coloured with KinLAN's tokens. */
-const navigationTheme = {
-  ...DarkTheme,
-  colors: {
-    ...DarkTheme.colors,
-    primary: colors.yellow,
-    background: colors.bg,
-    card: colors.card,
-    text: colors.text,
-    border: colors.border,
-    notification: colors.red,
-  },
+function paintWebPage(scheme: Scheme) {
+  const bg = themes[scheme].colors.bg;
+  document.documentElement.style.backgroundColor = bg;
+  document.documentElement.style.colorScheme = scheme; // the browser's scrollbars and controls too
+  document.body.style.backgroundColor = bg;
+}
+
+/** React Navigation's themes, re-coloured with KinLAN's tokens. */
+function navTheme(base: typeof DarkTheme, { colors }: Theme) {
+  return {
+    ...base,
+    colors: {
+      ...base.colors,
+      primary: colors.tint,
+      background: colors.bg,
+      card: colors.card,
+      text: colors.text,
+      border: colors.separator,
+      notification: colors.red,
+    },
+  };
+}
+
+const navigationThemes = {
+  light: navTheme(DefaultTheme, themes.light),
+  dark: navTheme(DarkTheme, themes.dark),
 };
 
 /**
- * Android and iOS embed Manrope at build time (expo-font config plugin in app.json). Config
+ * Android and iOS embed Inter at build time (expo-font config plugin in app.json). Config
  * plugins don't run for web, so the web build loads the same faces under the same family name.
  */
 const WEB_FONTS: FontFamilyDefinition[] =
@@ -52,16 +66,26 @@ const WEB_FONTS: FontFamilyDefinition[] =
         {
           fontFamily: FONT_FAMILY,
           fontDefinitions: [
-            { path: require('@expo-google-fonts/manrope/500Medium/Manrope_500Medium.ttf'), weight: 500 },
-            { path: require('@expo-google-fonts/manrope/600SemiBold/Manrope_600SemiBold.ttf'), weight: 600 },
-            { path: require('@expo-google-fonts/manrope/700Bold/Manrope_700Bold.ttf'), weight: 700 },
-            { path: require('@expo-google-fonts/manrope/800ExtraBold/Manrope_800ExtraBold.ttf'), weight: 800 },
+            { path: require('@expo-google-fonts/inter/400Regular/Inter_400Regular.ttf'), weight: 400 },
+            { path: require('@expo-google-fonts/inter/500Medium/Inter_500Medium.ttf'), weight: 500 },
+            { path: require('@expo-google-fonts/inter/600SemiBold/Inter_600SemiBold.ttf'), weight: 600 },
+            { path: require('@expo-google-fonts/inter/700Bold/Inter_700Bold.ttf'), weight: 700 },
           ],
         },
       ]
     : [];
 
 export default function RootLayout() {
+  const styles = useStyles();
+  const scheme = useScheme();
+  useEffect(() => {
+    if (Platform.OS === 'web') {
+      if (typeof document !== 'undefined') paintWebPage(scheme);
+    } else {
+      // The window behind the app (seen in transitions and behind the keyboard) matches too.
+      void SystemUI.setBackgroundColorAsync(themes[scheme].colors.bg);
+    }
+  }, [scheme]);
   const [fontsLoaded, fontError] = useFonts(WEB_FONTS);
   const fontsReady = fontsLoaded || fontError !== null; // a font failure falls back to the system face
   if (!fontsReady) return null;
@@ -70,8 +94,9 @@ export default function RootLayout() {
     <GestureHandlerRootView style={styles.root}>
       <QueryClientProvider client={queryClient}>
         <SessionProvider>
-          <ThemeProvider value={navigationTheme}>
-            <StatusBar style="light" />
+          <ThemeProvider value={navigationThemes[scheme]}>
+            {/* Dark icons on light, light on dark: follows the phone's appearance. */}
+            <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
             <RootNavigator />
           </ThemeProvider>
         </SessionProvider>
@@ -86,6 +111,7 @@ export default function RootLayout() {
  * reachable for adding sites and pairing.
  */
 function RootNavigator() {
+  const styles = useStyles();
   const { status } = useSession();
   const signedIn = status === 'signedIn';
   const circles = useCircles(signedIn);
@@ -151,6 +177,7 @@ function Routes({
   status: ReturnType<typeof useSession>['status'];
   circles: ReturnType<typeof useCircles>;
 }) {
+  const { colors } = useTheme();
   if (signedIn && circles.isError && !circles.data) { // a failed refresh keeps the app
     return <StartupError message={circles.error.message} onRetry={() => circles.refetch()} />;
   }
@@ -169,7 +196,7 @@ function Routes({
             title: 'Diagnose',
             headerStyle: { backgroundColor: colors.bg },
             headerTintColor: colors.text,
-            headerTitleStyle: { fontFamily: FONT_FAMILY, fontWeight: '800' },
+            headerTitleStyle: { fontFamily: FONT_FAMILY, fontWeight: '600' },
             headerShadowVisible: false,
             animation: 'slide_from_right',
           }}
@@ -181,7 +208,7 @@ function Routes({
             title: 'Report',
             headerStyle: { backgroundColor: colors.bg },
             headerTintColor: colors.text,
-            headerTitleStyle: { fontFamily: FONT_FAMILY, fontWeight: '800' },
+            headerTitleStyle: { fontFamily: FONT_FAMILY, fontWeight: '600' },
             headerShadowVisible: false,
             animation: 'slide_from_right',
           }}
@@ -193,7 +220,7 @@ function Routes({
             title: 'Connection',
             headerStyle: { backgroundColor: colors.bg },
             headerTintColor: colors.text,
-            headerTitleStyle: { fontFamily: FONT_FAMILY, fontWeight: '800' },
+            headerTitleStyle: { fontFamily: FONT_FAMILY, fontWeight: '600' },
             headerShadowVisible: false,
             animation: 'slide_from_right',
           }}
@@ -212,11 +239,12 @@ function Routes({
 
 /** The app couldn't load your Circles (offline, or the API is waking up). */
 function StartupError({ message, onRetry }: { message: string; onRetry: () => void }) {
+  const styles = useStyles();
   return (
     <FormScreen>
       <View style={styles.startupError}>
         <Mark width={96} />
-        <Text role="headline" align="center" accessibilityRole="header">
+        <Text role="title1" align="center" accessibilityRole="header">
           Couldn’t reach KinLAN
         </Text>
         <Text role="body" color="text2" align="center">
@@ -234,8 +262,8 @@ function StartupError({ message, onRetry }: { message: string; onRetry: () => vo
 /** The longest the splash waits for the first screen's data before showing it loading. */
 const WARM_CAP_MS = 4_000;
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles(({ colors }) => ({
   root: { flex: 1 },
   waiting: { flex: 1, backgroundColor: colors.bg, alignItems: 'center', justifyContent: 'center', padding: space.gutter },
   startupError: { flex: 1, justifyContent: 'center', gap: space.s4 },
-});
+}));

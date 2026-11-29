@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import Animated, {
   Easing,
   useAnimatedProps,
@@ -11,7 +11,7 @@ import Svg, { Path } from 'react-native-svg';
 
 import type { Deduction } from '@/api/circles';
 import { Card, decorative, Text } from '@/components/ui';
-import { colors, radius, space, touch } from '@/theme';
+import { radius, space, touch, makeStyles, useTheme } from '@/theme';
 
 const AnimatedPath = Animated.createAnimatedComponent(Path);
 const ARC = 'M16 62 A40 40 0 0 1 96 62';
@@ -38,6 +38,8 @@ export function HealthCard({
   /** Opens the devices to review: the "new devices" reason becomes a link. */
   onDevices?: () => void;
 }) {
+  const styles = useStyles();
+  const { colors } = useTheme();
   const reduce = useReducedMotion();
   const [open, setOpen] = useState(false);
   const progress = useSharedValue(reduce ? score / 100 : 0);
@@ -58,7 +60,7 @@ export function HealthCard({
           <AnimatedPath
             d={ARC}
             fill="none"
-            stroke={colors.yellow}
+            stroke={colors.tint}
             strokeWidth={10}
             strokeLinecap="round"
             strokeDasharray={`${ARC_LENGTH} ${ARC_LENGTH}`}
@@ -120,6 +122,7 @@ export function HealthCard({
 }
 
 function Row({ reason, detail, points }: { reason: string; detail: string; points: number }) {
+  const styles = useStyles();
   return (
     <View style={styles.ded}>
       <View style={styles.dedText}>
@@ -155,7 +158,7 @@ function useCountUp(to: number, reduce: boolean, key: string): number {
   return reduce ? to : value;
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles(({ colors }) => ({
   top: { flexDirection: 'row', alignItems: 'center', gap: space.s4 },
   score: { flex: 1, gap: 2 },
   number: { flexDirection: 'row', alignItems: 'baseline' },
@@ -171,4 +174,4 @@ const styles = StyleSheet.create({
     padding: space.s4,
   },
   dedText: { flex: 1, gap: 2 },
-});
+}));

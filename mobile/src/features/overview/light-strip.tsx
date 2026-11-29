@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import Animated, {
   cancelAnimation,
   useAnimatedStyle,
@@ -12,28 +12,25 @@ import Animated, {
 } from 'react-native-reanimated';
 
 import { Button, Card, Facts, Sheet, StatusChip, Text, type ChipTone } from '@/components/ui';
-import { colors, glows, motion, radius, space } from '@/theme';
+import { makeStyles, motion, radius, space, useTheme, type Theme } from '@/theme';
 
 import { nextForLight, slowText } from '@/features/diagnose/next-steps';
 
 import { LAYERS, type Light, type LightState } from './model';
 
-const FILL: Record<LightState, string> = {
-  pass: colors.green,
-  warn: colors.orange,
-  fail: colors.red,
-  unlit: colors.unlit,
-};
-/** The glow ring around a lit light: its colour at about a fifth strength (prototype: 18-22%). */
-const GLOW: Record<LightState, string> = {
-  pass: glows.green,
-  warn: glows.orange,
-  fail: glows.red,
-  unlit: 'transparent',
-};
-/** Material "layers": the network layer a light stands for (prototype sheet icon). */
-const LAYERS_ICON =
-  'M11.99 18.54l-7.37-5.73L3 14.07l9 7 9-7-1.63-1.27-7.38 5.74zM12 16l7.36-5.73L21 9l-9-7-9 7 1.63 1.27L12 16z';
+/** Each state's light colour and glow (its colour at about a fifth strength), in this appearance. */
+function lampColors({ colors, glows }: Theme, state: LightState): { fill: string; glow: string } {
+  switch (state) {
+    case 'pass':
+      return { fill: colors.green, glow: glows.green };
+    case 'warn':
+      return { fill: colors.orange, glow: glows.orange };
+    case 'fail':
+      return { fill: colors.red, glow: glows.red };
+    default:
+      return { fill: colors.unlit, glow: 'transparent' };
+  }
+}
 
 const WORD: Record<LightState, string> = {
   pass: 'working',
@@ -68,6 +65,7 @@ export function LightStrip({
   onDiagnose?: () => void;
   diagnoseLabel?: string;
 }) {
+  const styles = useStyles();
   const [open, setOpen] = useState<number | null>(null);
   const [handled, setHandled] = useState<string | undefined>(undefined);
   if (request && request.id !== handled) {
@@ -87,7 +85,7 @@ export function LightStrip({
         open={open != null}
         onClose={() => setOpen(null)}
         title={layer?.title ?? ''}
-        icon={LAYERS_ICON}
+        icon="layers"
         meta={
           layer && light ? (
             <>
@@ -142,6 +140,8 @@ function meaning({ state, value }: Light, index: number): string {
 }
 
 function Lamp({ index, light, onPress }: { index: number; light: Light; onPress: () => void }) {
+  const styles = useStyles();
+  const lamp = lampColors(useTheme(), light.state);
   const reduce = useReducedMotion();
   const lit = useSharedValue(reduce ? 1 : 0);
   const scale = useSharedValue(1);
@@ -183,8 +183,8 @@ function Lamp({ index, light, onPress }: { index: number; light: Light; onPress:
         <View style={styles.unlit} />
         {unlit ? null : (
           // A real 4-dp ring in the light's colour (the prototype's glow); Android draws no shadow here.
-          <Animated.View style={[styles.glow, { backgroundColor: GLOW[light.state] }, dot]}>
-            <View style={[styles.dot, { backgroundColor: FILL[light.state] }]} />
+          <Animated.View style={[styles.glow, { backgroundColor: lamp.glow }, dot]}>
+            <View style={[styles.dot, { backgroundColor: lamp.fill }]} />
           </Animated.View>
         )}
       </View>
@@ -200,7 +200,7 @@ function Lamp({ index, light, onPress }: { index: number; light: Light; onPress:
 
 const DOT = 22;
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles(({ colors }) => ({
   strip: { paddingHorizontal: space.s2, paddingVertical: space.s4 },
   row: { flexDirection: 'row' },
   lamp: { flex: 1, alignItems: 'center', gap: space.s1, minHeight: 72, paddingHorizontal: 2, borderRadius: radius.row },
@@ -232,4 +232,4 @@ const styles = StyleSheet.create({
     borderWidth: 3,
     borderColor: colors.red,
   },
-});
+}));
