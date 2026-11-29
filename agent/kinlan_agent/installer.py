@@ -16,7 +16,9 @@ running exits instead of uploading everything twice.
 
 from __future__ import annotations
 
+import contextlib
 import csv
+import filecmp
 import io
 import os
 import shutil
@@ -44,6 +46,43 @@ def _schtasks(args: list[str]) -> subprocess.CompletedProcess:
 def frozen() -> bool:
     """True when running as the packaged KinLAN-Agent.exe (PyInstaller)."""
     return bool(getattr(sys, "frozen", False))
+
+
+def command(subcommand: str) -> str:
+    """How to run ``subcommand`` by hand: the installed exe from an administrator PowerShell
+    when this is KinLAN-Agent.exe, the package's command in a source checkout."""
+    if frozen():
+        exe = home_dir() / EXE_NAME
+        return f'& "{exe}" {subcommand} (open PowerShell as administrator)'
+    return f"kinlan-agent {subcommand}"
+
+
+VERSION_FILE = "agent-version.txt"
+
+
+def installed_version(home: Path | None = None) -> str | None:
+    """The version ``install`` last copied into the data folder, if it recorded one."""
+    try:
+        text = ((home or home_dir()) / VERSION_FILE).read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    return text or None
+
+
+def needs_update(home: Path | None = None, exe: Path | None = None) -> bool:
+    """True when this KinLAN-Agent.exe isn't the installed copy and differs from it (a newer
+    download was double-clicked), so installing again would replace the agent."""
+    if exe is None:
+        if not frozen():
+            return False
+        exe = Path(sys.executable)
+    target = (home or home_dir()) / EXE_NAME
+    try:
+        if exe.resolve() == target.resolve():
+            return False
+        return not target.exists() or not filecmp.cmp(exe, target, shallow=False)
+    except OSError:
+        return True
 
 
 def launcher(home: Path | None = None) -> tuple[Path, str]:
@@ -182,7 +221,7 @@ def install(
             "\"Run as administrator\", and run this again.")
         return 1
     if not config.load().paired:
-        say("Pair this PC first: kinlan-agent pair")
+        say(f"Pair this PC first: {command('pair')}")
         return 1
     if task_state(run) == "Running":  # an update: stop the old agent so its exe can be replaced
         run(["/End", "/TN", TASK])
@@ -193,6 +232,7 @@ def install(
             "wasn't installed. Run this again from an administrator terminal.")
         return 1
     program, arguments = launcher(home)
+    _record_version(home)
     with tempfile.TemporaryDirectory() as tmp:
         definition = Path(tmp) / "kinlan-agent-task.xml"
         definition.write_text(task_xml(program, arguments), encoding="utf-16")
@@ -203,8 +243,15 @@ def install(
     started = run(["/Run", "/TN", TASK])
     now = ", and it's running now." if started.returncode == 0 else "; restart the PC to start it."
     say("Installed. The KinLAN Agent now starts by itself when this PC starts" + now)
-    say(f"Its log is in {(home or home_dir()) / 'logs'}. To remove it: kinlan-agent uninstall")
+    say(f"Its log is in {(home or home_dir()) / 'logs'}. To remove it: {command('uninstall')}")
     return 0
+
+
+def _record_version(home: Path | None) -> None:
+    from kinlan_agent import __version__
+
+    with contextlib.suppress(OSError):  # only used to say which version an update replaced
+        ((home or home_dir()) / VERSION_FILE).write_text(__version__, encoding="utf-8")
 
 
 def uninstall(

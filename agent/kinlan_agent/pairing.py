@@ -10,20 +10,38 @@ laptop can monitor home and a lab, each while it's there (#94).
 
 from __future__ import annotations
 
+import logging
 import platform
+import re
 import socket
 import sqlite3
 from collections.abc import Callable
 
 import httpx
 
-from kinlan_agent import __version__, config, homenet, tokenstore
+from kinlan_agent import __version__, config, homenet, installer, tokenstore
 from kinlan_agent.buffer import Buffer
+
+log = logging.getLogger("kinlan.pairing")
 
 CONSENT = (
     "KinLAN will scan this network for devices, measure its latency and check a short list "
     "of risky ports.\nOnly monitor networks you own or are authorized to monitor."
 )
+CONSENT_AGAIN = "Type yes to agree, or close this window to stop. "
+MAKE_CODE = "Open the site in the app and tap Pair the agent."
+RETRY_CODE = (
+    "That code didn't work. It may be mistyped or more than 10 minutes old. In the app, open "
+    "the site and tap Pair the agent for a new code, then type it here: "
+)
+UNREACHABLE = (
+    "Can't reach the KinLAN server. Check that this PC is online, then run KinLAN-Agent.exe "
+    "again. Your code still works for 10 minutes."
+)
+CODE_TRIES = 3
+TIMEOUT_S = 60
+
+last_site: str | None = None  # the site the last successful pair() joined, for setup's message
 
 
 
@@ -39,50 +57,112 @@ def pair(
     resolve: Callable[[str], str | None] = homenet.resolve_mac,
 ) -> int:
     """Pair this PC with a site. Returns a process exit code."""
+    global last_site
+    last_site = None
     say(CONSENT)
-    if ask('Type "yes" to agree: ').strip().lower() != "yes":
+    if not _agrees(ask('Type "yes" to agree: ')) and not _agrees(ask(CONSENT_AGAIN)):
         say("Not paired. Nothing was sent.")
         return 1
-    code = (code or ask("Pairing code from the app (6 digits): ")).strip().replace(" ", "")
-    if not (len(code) == 6 and code.isdigit()):
-        say("A pairing code is 6 digits. Make one in the app: Settings > Add a site.")
+    network = None
+    client = client or httpx.Client(timeout=TIMEOUT_S)
+    prompt = "Pairing code from the app (6 digits): "
+    for attempt in range(CODE_TRIES):
+        typed = code if attempt == 0 and code else ask(prompt)
+        prompt = RETRY_CODE
+        entered = normalize_code(typed)
+        if entered is None:
+            if attempt == CODE_TRIES - 1:
+                say("A pairing code is 6 digits. " + MAKE_CODE)
+            continue
+        if network is None:
+            if get_netinfo is None:
+                from kinlan_agent.netinfo import get_netinfo
+            # Pairing happens on the network being added, so this is the site's network.
+            network = homenet.current(get_netinfo, resolve)
+            settings = config.load()
+            if settings.paired and settings.home_gateway_mac and not network.gateway_mac:
+                say("Can't identify this network's router, so it can't be told apart from the "
+                    "sites")
+                say("this PC already monitors. Connect to the network you're adding and try "
+                    "again.")
+                return 1
+        r = _post(client, api_url, _body(entered, network), say)
+        if r is None:
+            return 1
+        if r.is_success:
+            break
+        error = _error(r)
+        if error.get("code") == "pairing_code_invalid" and attempt < CODE_TRIES - 1:
+            continue
+        say(f"Pairing failed: {error.get('message') or f'HTTP {r.status_code}'}")
         return 1
-    if get_netinfo is None:
-        from kinlan_agent.netinfo import get_netinfo
-    # Pairing happens on the network being added, so this is the site's network (homenet.py).
-    network = homenet.current(get_netinfo, resolve)
-    settings = config.load()
-    if settings.paired and settings.home_gateway_mac and not network.gateway_mac:
-        say("Can't identify this network's router, so it can't be told apart from the sites")
-        say("this PC already monitors. Connect to the network you're adding and try again.")
+    else:
         return 1
-    body = {
+    data = r.json()
+    settings = _record(config.load(), data, network, api_url)
+    last_site = data["site_name"]
+    sites = config.site_configs(settings)
+    if len(sites) > 1:
+        names = ", ".join(s.site_name or "a site" for s in sites)
+        say(f'Paired with "{last_site}". This PC monitors {names}, each only while it\'s on')
+        say("that site's network.")
+    else:
+        say(f'Paired with "{last_site}".')
+    return 0
+
+
+def done_message(site: str) -> str:
+    """The last thing setup says once the agent watches ``site``."""
+    return (
+        f"Done. This PC is now watching {site}'s network. Go back to the app: {site} shows its "
+        "lights within a minute. You can close this window."
+    )
+
+
+def normalize_code(typed: str | None) -> str | None:
+    """The 6 digits of a typed code ("123 456" and "123-456" too), or None if it isn't one."""
+    code = re.sub(r"[\s-]", "", typed or "")
+    return code if len(code) == 6 and code.isdigit() else None
+
+
+def _agrees(answer: str) -> bool:
+    return answer.strip().lower() in ("y", "yes")
+
+
+def _body(code: str, network) -> dict:
+    return {
         "code": code,
         "hostname": socket.gethostname(),
         "os": f"{platform.system()} {platform.release()}",
         "agent_version": __version__,
         "network_cidr": network.cidr,
     }
-    client = client or httpx.Client(timeout=20)
-    try:
-        r = client.post(api_url.rstrip("/") + "/api/v1/agent/pair", json=body)
-    except httpx.HTTPError as exc:
-        say(f"Couldn't reach {api_url} ({exc}). Check the internet connection and try again.")
-        return 1
-    if not r.is_success:
+
+
+def _post(client: httpx.Client, api_url: str, body: dict, say) -> httpx.Response | None:
+    """POST the pairing; once more if the server is slow to answer (a free server that was
+    asleep takes most of a minute to start). None after telling the person it failed."""
+    url = api_url.rstrip("/") + "/api/v1/agent/pair"
+    for attempt in range(2):
         try:
-            message = r.json()["error"]["message"]
-        except (ValueError, KeyError, TypeError):
-            message = f"HTTP {r.status_code}"
-        say(f"Pairing failed: {message}")
-        return 1
-    data = r.json()
-    settings = _record(config.load(), data, network, api_url)
-    names = [f"{s.site_name} ({s.home_network or 'network not recorded'})"
-             for s in config.site_configs(settings)]
-    say(f'Paired with "{data["site_name"]}". This PC monitors: ' + "; ".join(names) + ".")
-    say("Each site is monitored only while this PC is on its network.")
-    return 0
+            return client.post(url, json=body)
+        except httpx.TimeoutException:
+            log.warning("pairing request to %s timed out", url, exc_info=True)
+            if attempt == 0:
+                say("The KinLAN server is starting up. Trying again…")
+        except httpx.HTTPError:
+            log.exception("pairing request to %s failed", url)
+            break
+    say(UNREACHABLE)
+    return None
+
+
+def _error(r: httpx.Response) -> dict:
+    try:
+        error = r.json()["error"]
+        return error if isinstance(error, dict) else {}
+    except (ValueError, KeyError, TypeError):
+        return {}
 
 
 def _record(settings: config.AgentConfig, data: dict, network, api_url: str):
@@ -144,17 +224,16 @@ def status(say: Callable[[str], None] = print) -> int:
         return 1
     settings = config.load()
     if not settings.paired:
-        say("Not paired. Run: kinlan-agent pair")
+        say(f"Not paired. Run: {installer.command('pair')}")
         return 1
-    from kinlan_agent import installer
-
     task = installer.task_state()
     if task:
         startup = task
     elif tokenstore.is_admin():
-        startup = "not installed (kinlan-agent install)"
+        startup = f"not installed ({installer.command('install')})"
     else:  # Windows hides SYSTEM tasks from terminals that aren't administrator
         startup = "can't be seen from this terminal; run status as administrator"
+    say(f"Version:      {__version__}")
     say(f"Server:       {settings.api_url}")
     say(f"At startup:   {startup}")
     network = homenet.current()

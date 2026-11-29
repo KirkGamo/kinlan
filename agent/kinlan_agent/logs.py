@@ -21,3 +21,17 @@ def setup_logging(level: str = "INFO") -> None:
     root = logging.getLogger()
     root.handlers[:] = [file_handler, console]
     root.setLevel(getattr(logging, level.upper(), logging.INFO))
+
+
+def setup_file_logging(level: str = "INFO") -> None:
+    """Log to agent.log only, leaving the console to the person reading the setup window."""
+    folder = home_dir() / "logs"
+    folder.mkdir(parents=True, exist_ok=True)
+    root = logging.getLogger()
+    target = str(folder / "agent.log")
+    if any(getattr(h, "baseFilename", None) == target for h in root.handlers):
+        return
+    handler = RotatingFileHandler(target, maxBytes=1_000_000, backupCount=5, encoding="utf-8")
+    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+    root.addHandler(handler)
+    root.setLevel(getattr(logging, level.upper(), logging.INFO))

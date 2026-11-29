@@ -14,9 +14,13 @@ needed, then install the startup task.
 from __future__ import annotations
 
 import argparse
+import contextlib
+import logging
 import sys
 
 from kinlan_agent import __version__
+
+log = logging.getLogger("kinlan.setup")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -90,29 +94,88 @@ def main(argv: list[str] | None = None) -> int:
 
 def _setup(ask=input) -> int:
     """Guided setup for a double-clicked KinLAN-Agent.exe: pair, then start at boot. The window
-    stays open at the end, so its messages can be read."""
-    from kinlan_agent import config, homenet, installer, pairing
+    stays open at the end, so its messages can be read, even when something went wrong."""
+    from kinlan_agent import installer, logs
+    from kinlan_agent.config import home_dir
 
     print("KinLAN Agent setup", end="\n\n")
+    with contextlib.suppress(OSError):  # the window still says what happens, without a log
+        logs.setup_file_logging()
+    try:
+        code = _guided_setup(ask)
+    except Exception as exc:
+        log.exception("setup failed")
+        reason = (str(exc).strip().splitlines() or [type(exc).__name__])[0].rstrip(".")
+        print()
+        print(
+            f"Something went wrong: {reason}. Nothing else was changed. The details are in "
+            f"{home_dir() / 'logs'}. Run KinLAN-Agent.exe again, or send that file to whoever "
+            "set up KinLAN."
+        )
+        code = 1
+    finally:
+        if installer.frozen():
+            print()
+            with contextlib.suppress(EOFError, KeyboardInterrupt):
+                ask("Press Enter to close this window.")
+    return code
+
+
+def _guided_setup(ask) -> int:
+    from kinlan_agent import config, homenet, installer, pairing
+
     code = 0
+    pairing.last_site = None
     if not config.load().paired:
         code = pairing.pair(config.load().api_url, None)
     elif homenet.confirm(ask):  # pairing records it; a PC paired before 1.0.1 is asked once
         code = _offer_another_site(ask)
-    if code == 0 and installer.task_state() is None:
+    if code != 0:
+        return code
+    site = pairing.last_site
+    task = installer.task_state()
+    if task is None:
         code = installer.install()
-    elif code == 0:
+    elif installer.needs_update():
+        code = _update()
+    elif site:
+        installer.restart()  # a running agent reads its sites only when it starts
+    if code != 0:
+        return code
+    if site:
+        print()
+        print(pairing.done_message(site))
+    elif task is not None:
         print("This PC is paired and the agent starts at boot. Status:", end="\n\n")
         pairing.status()
-    if installer.frozen():
-        print()
-        ask("Press Enter to close this window.")
     return code
+
+
+def _update() -> int:
+    """Install this newer KinLAN-Agent.exe over the one the startup task runs."""
+    from kinlan_agent import __version__, installer
+
+    old = installer.installed_version()
+    said: list[str] = []
+    code = installer.install(said.append)
+    if code != 0:
+        for line in said:
+            print(line)
+        return code
+    if old and old != __version__:
+        message = f"Updated the KinLAN Agent from {old} to {__version__}."
+    else:
+        message = f"Updated the KinLAN Agent to {__version__}."
+    if installer.task_state() == "Running":
+        print(message + " It's running now.")
+    else:
+        print(message + " Restart the PC to start it.")
+    return 0
 
 
 def _offer_another_site(ask=input) -> int:
     """On a network none of this PC's sites use (a laptop in a lab), offer to pair it too."""
-    from kinlan_agent import config, homenet, installer, pairing
+    from kinlan_agent import config, homenet, pairing
 
     settings = config.load()
     network = homenet.current()
@@ -127,9 +190,7 @@ def _offer_another_site(ask=input) -> int:
     if ask('Pair it now? Type "yes" or "no": ').strip().lower() != "yes":
         print()
         return 0
-    code = pairing.pair(settings.api_url, None)
-    if code == 0:
-        installer.restart()
+    code = pairing.pair(settings.api_url, None)  # setup restarts the agent for the new site
     print()
     return code
 
@@ -151,16 +212,17 @@ def _run_cloud() -> int:
                   "network.", file=sys.stderr)
         else:
             sites.append((site, token))
-    if not sites:
-        print("This PC isn't paired yet. Run: kinlan-agent pair", file=sys.stderr)
-        return 1
     from kinlan_agent import installer
+
+    if not sites:
+        print(f"This PC isn't paired yet. Run: {installer.command('pair')}", file=sys.stderr)
+        return 1
 
     try:
         guard = installer.single_instance()
     except installer.AlreadyRunning:
         print("The KinLAN Agent is already running on this PC (the startup task, or another "
-              "window). Check it with: kinlan-agent status", file=sys.stderr)
+              f"window). Check it with: {installer.command('status')}", file=sys.stderr)
         return 1
     if tokenstore.is_admin():
         installer.secure_home()  # PCs installed by an older agent get the locked folder too

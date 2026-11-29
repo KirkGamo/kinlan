@@ -248,8 +248,19 @@ class Runtime:
                 f"This agent doesn't know {self._site()}'s network yet. Run KinLAN-Agent.exe once "
                 "on the PC while it's on that network."
             )
+        site = self._site()
+        if (
+            self.where is Where.AWAY
+            and self.network is not None
+            and homenet.same_addresses(self.config, self.network)
+        ):
+            return (
+                f"This PC is on a different network from {site}'s. It uses the same addresses "
+                f"({homenet.address_range(self.network.cidr)}) but has a different router, so "
+                f"it isn't {site}. Waiting until the PC is back on {site}'s network."
+            )
         now_on = (self.network.cidr if self.network else None) or "another network"
-        return f"The agent's PC isn't on {self._site()}'s network right now (it's on {now_on})."
+        return f"The agent's PC isn't on {site}'s network right now (it's on {now_on})."
 
     def check_network(self) -> Where:
         """Find out whether this PC is on its site's network; start or pause monitoring."""
@@ -291,14 +302,21 @@ class Runtime:
             log.info("on %s's network, %s: monitoring it", self._site(), net.describe())
             if was is not Where.UNKNOWN:  # back from elsewhere, not starting up
                 self._reconnected()
-        elif state is Where.UNSET:
+        elif state is Where.UNSET or homenet.same_addresses(self.config, net):
             log.warning("%s", self.not_here())
         else:
+            home = self.config.home_network
             log.warning(
-                "%s %s's is %s. Waiting.",
+                "%s %s",
                 self.not_here(),
+                f"{self._site()}'s is {home}. Waiting." if home else "Waiting.",
+            )
+        if state is not Where.HOME:
+            log.debug(
+                "router now %s; %s's router %s",
+                net.gateway_mac or "unknown",
                 self._site(),
-                homenet.home_description(self.config),
+                self.config.home_gateway_mac or "not recorded",
             )
         if state is not Where.HOME:
             # Leaving the site's network, or starting up elsewhere with an outage left open from

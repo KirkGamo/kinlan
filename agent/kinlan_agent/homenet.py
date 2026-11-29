@@ -113,6 +113,25 @@ def _same_subnet(settings: config.AgentConfig, net: Network) -> bool:
         return False
 
 
+def same_addresses(settings: config.AgentConfig, net: Network) -> bool:
+    """True when ``net`` uses the site's addresses (its subnet) through another router."""
+    return _same_subnet(settings, net)
+
+
+def address_range(cidr: str) -> str:
+    """A subnet as people read it: "192.168.1.x" for 192.168.1.0/24, "10.x.x.x" for a /8;
+    other sizes as a first-to-last range."""
+    try:
+        subnet = ipaddress.ip_network(cidr, strict=False)
+    except ValueError:
+        return cidr
+    if subnet.version == 4 and subnet.prefixlen in (8, 16, 24):
+        kept = subnet.prefixlen // 8
+        octets = str(subnet.network_address).split(".")[:kept]
+        return ".".join(octets + ["x"] * (4 - kept))
+    return f"{subnet.network_address} to {subnet.broadcast_address}"
+
+
 def still_attached(settings: config.AgentConfig, routed_ip: str | None, ips: list[str]) -> bool:
     """True when the default route left the site's subnet for another adapter while an adapter
     still holds an address in that subnet: the PC hasn't left, something else took the route.
