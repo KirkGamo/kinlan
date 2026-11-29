@@ -5,6 +5,7 @@ import { StyleSheet, View } from 'react-native';
 import { ApiError } from '@/api/client';
 import { useSession } from '@/api/session';
 import { Button, FormScreen, Text, TextField } from '@/components/ui';
+import { SlowHint } from '@/components/ui/brand';
 import { space } from '@/theme';
 
 export default function SignInScreen() {
@@ -63,6 +64,7 @@ export default function SignInScreen() {
         </Text>
       ) : null}
       <Button label="Sign in" onPress={submit} loading={busy} />
+      <SlowHint active={busy} />
       <Text role="bodySmall" color="text2" align="center">
         New to KinLAN?{' '}
         <Link href="/sign-up" replace>

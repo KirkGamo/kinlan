@@ -5,6 +5,7 @@ import { StyleSheet, View } from 'react-native';
 import { ApiError } from '@/api/client';
 import { useSession } from '@/api/session';
 import { Button, FormScreen, Text, TextField } from '@/components/ui';
+import { SlowHint } from '@/components/ui/brand';
 import { space } from '@/theme';
 
 type Errors = { name?: string; email?: string; password?: string; form?: string };
@@ -88,6 +89,7 @@ export default function SignUpScreen() {
         </Text>
       ) : null}
       <Button label="Create account" onPress={submit} loading={busy} />
+      <SlowHint active={busy} />
       <Text role="bodySmall" color="text2" align="center">
         Already have an account?{' '}
         <Link href="/sign-in" replace>

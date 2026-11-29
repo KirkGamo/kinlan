@@ -132,7 +132,7 @@ function RootNavigator() {
         </View>
       ) : booted ? (
         <View style={styles.waiting}>
-          <Loader label="Loading your Circles" />
+          <Loader label="Loading your Circles" slowHint />
         </View>
       ) : null}
       {booted ? null : (
@@ -214,9 +214,15 @@ function Routes({
 function StartupError({ message, onRetry }: { message: string; onRetry: () => void }) {
   return (
     <FormScreen>
-      <View style={{ flex: 1, justifyContent: 'center', gap: space.s4 }}>
+      <View style={styles.startupError}>
         <Mark width={96} />
-        <Text role="title" align="center">
+        <Text role="headline" align="center" accessibilityRole="header">
+          Couldn’t reach KinLAN
+        </Text>
+        <Text role="body" color="text2" align="center">
+          The server may be waking up. Wait a moment and try again.
+        </Text>
+        <Text role="bodySmall" color="text2" align="center">
           {message}
         </Text>
         <Button label="Try again" onPress={onRetry} />
@@ -230,5 +236,6 @@ const WARM_CAP_MS = 4_000;
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  waiting: { flex: 1, backgroundColor: colors.bg, alignItems: 'center', justifyContent: 'center' },
+  waiting: { flex: 1, backgroundColor: colors.bg, alignItems: 'center', justifyContent: 'center', padding: space.gutter },
+  startupError: { flex: 1, justifyContent: 'center', gap: space.s4 },
 });
