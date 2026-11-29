@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import Animated, { FadeIn, useReducedMotion } from 'react-native-reanimated';
 
-import { useSiteSummary } from '@/api/circles';
+import { useSites, useSiteSummary } from '@/api/circles';
 import { canManage as manages, useCurrentCircle } from '@/api/selection';
 import type { Command } from '@/api/devices';
 import { isActive, useDiagnoses, useStartDiagnose, type DiagnoseResult } from '@/api/diagnose';
@@ -47,6 +47,7 @@ export default function DiagnoseScreen() {
   const { site: siteId, run } = useLocalSearchParams<{ site: string; run?: string }>();
   const { circle } = useCurrentCircle();
   const canManage = manages(circle);
+  const siteName = useSites(circle?.id).data?.find((s) => s.id === siteId)?.name;
   const summary = useSiteSummary(siteId, true, 15_000);
   const now = useNow(10_000);
   const stale = summary.data ? isStale(summary.data, now) : false;
@@ -108,13 +109,8 @@ export default function DiagnoseScreen() {
   const shown = running ? undefined : lastDone;
   const result = shown?.result as DiagnoseResult | undefined;
 
-  const headerSub = running
-    ? 'Running the checks…'
-    : latest?.status === 'expired'
-      ? 'The agent didn’t respond'
-      : result && shown?.finished_at
-        ? `Finished ${clock(shown.finished_at)} · ${result.root_cause_step ? `root cause: step ${result.root_cause_step}` : 'all six passed'}`
-        : 'Not run yet';
+  // The verdict card below says how it went; the header says where (polish, #96).
+  const headerSub = running ? `${siteName ?? 'This site'} · running the checks…` : (siteName ?? '');
 
   return (
     <FormScreen>
@@ -122,10 +118,15 @@ export default function DiagnoseScreen() {
       <LightStrip lights={result ? toLights(result) : UNLIT} igniteKey={shown?.id ?? 'none'} />
       <Verdict latest={latest} running={running} shown={shown} result={result} stale={stale} />
 
+      {!canManage ? (
+        <Text role="bodySmall" color="text2">
+          {`An owner or admin of this Circle can run a diagnose.${lastDone ? ' This is the last result.' : ''}`}
+        </Text>
+      ) : null}
       {canManage ? (
         stale ? (
           <Text role="bodySmall" color="text2">
-            The agent is offline, so a new diagnose can’t run. This is the last result.
+            {`The agent is offline, so a new diagnose can’t run.${lastDone ? ' This is the last result.' : ''}`}
           </Text>
         ) : (
           <Button label={lastDone ? 'Run again' : 'Run diagnose'} onPress={() => start.mutate()} loading={running} />
@@ -317,11 +318,24 @@ function History({ runs }: { runs: Command[] }) {
         const r = c.result as DiagnoseResult | null;
         const root = r?.root_cause_step;
         return (
-          <View key={c.id} style={styles.history}>
-            <Text role="body" tabular>
-              {c.finished_at ? `${day(c.finished_at)}` : '—'}
-            </Text>
-            <StatusChip tone={root ? 'down' : 'ok'} label={root ? `Failed at ${RUNGS[root - 1]}` : 'All good'} />
+          // A list row like the rest of the app: what happened, then when; the chip says it in one
+          // word and sits in a centred slot (the chip aligns itself to the top of a column).
+          <View
+            key={c.id}
+            style={styles.history}
+            accessible
+            accessibilityLabel={`${c.finished_at ? day(c.finished_at) : 'Unknown time'}: ${root ? `failed at ${RUNGS[root - 1]}` : 'all six checks passed'}`}>
+            <View style={styles.historyText}>
+              <Text role="title" numberOfLines={1}>
+                {root ? `Failed at ${RUNGS[root - 1]}` : 'All six passed'}
+              </Text>
+              <Text role="bodySmall" color="text2" tabular>
+                {c.finished_at ? day(c.finished_at) : '—'}
+              </Text>
+            </View>
+            <View style={styles.historyChip}>
+              <StatusChip tone={root ? 'down' : 'ok'} label={root ? 'Failed' : 'Healthy'} />
+            </View>
           </View>
         );
       })}
@@ -336,9 +350,11 @@ function HeaderTitle({ sub }: { sub: string }) {
       <Text role="titleLarge" accessibilityRole="header">
         Diagnose
       </Text>
-      <Text role="bodySmall" color="text2" numberOfLines={1}>
-        {sub}
-      </Text>
+      {sub ? (
+        <Text role="bodySmall" color="text2" numberOfLines={1}>
+          {sub}
+        </Text>
+      ) : null}
     </View>
   );
 }
@@ -391,7 +407,11 @@ const styles = StyleSheet.create({
     gap: space.s3,
     backgroundColor: colors.card,
     borderRadius: radius.row,
+    borderCurve: 'continuous',
     paddingHorizontal: space.s4,
-    minHeight: 56,
+    paddingVertical: space.s3,
+    minHeight: size.row,
   },
+  historyText: { flex: 1, gap: 2 },
+  historyChip: { justifyContent: 'center' },
 });

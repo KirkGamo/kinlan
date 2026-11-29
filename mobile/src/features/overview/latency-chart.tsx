@@ -20,7 +20,8 @@ const RANGE_WORDS: Record<ChartRange, string> = { '1h': 'hour', '24h': '24 hours
 const when = (iso: string, range: ChartRange) => (range === '1h' || range === '24h' ? clock(iso) : day(iso, ''));
 /** The left end of the axis: a clock time within a day, a date beyond. */
 const start = (iso: string, range: ChartRange) => {
-  if (range === '1h' || range === '24h') return clock(iso);
+  if (range === '1h') return clock(iso);
+  if (range === '24h') return new Date(iso).toDateString() === new Date().toDateString() ? clock(iso) : `Yesterday ${clock(iso)}`;
   const d = new Date(iso);
   return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 };

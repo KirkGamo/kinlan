@@ -62,9 +62,10 @@ export function ms(value: number | null | undefined): string {
   return value >= 10 ? `${Math.round(value)} ms` : `${value.toFixed(1)} ms`;
 }
 
+/** "09:41": a 24-hour clock with both digits, so 03:07 can't be read as an afternoon time. */
 export function clock(iso: string): string {
   const d = new Date(iso);
-  return `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
 /** "Today 9:41" (or just "9:41" with `today` empty), else "Nov 16, 9:41". */
@@ -186,7 +187,7 @@ export function verdict(summary: SiteSummary, now: number, lit: Light[] = lights
     const today = summary.deductions.filter((d) => CONNECTION.has(d.factor)).map((d) => d.reason);
     return {
       tone: 'new',
-      chip: 'Working now',
+      chip: `Grade ${summary.grade} today`,
       title: 'Working now',
       text: [`${live} right now.`, ...(today.length ? today : [summary.grade_summary])].filter(Boolean).join(' '),
     };
