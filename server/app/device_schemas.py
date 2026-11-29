@@ -78,6 +78,19 @@ class PingTestList(BaseModel):
 Name = Annotated[str, StringConstraints(strip_whitespace=True, max_length=80)]
 
 
+class DeviceReview(BaseModel):
+    """Several new devices at once (#96): mark them trusted, say whose they are, or both. Like
+    DevicePatch, only what you send changes; `owner_user_id: null` makes them shared."""
+
+    device_ids: list[uuid.UUID] = Field(min_length=1, max_length=500)
+    owner_user_id: uuid.UUID | None = None
+    trusted: bool | None = None
+
+
+class DeviceReviewOut(BaseModel):
+    updated: int
+
+
 class DevicePatch(BaseModel):
     """Only the fields you send change. Send `null` to clear a custom name or to make a device
     shared."""

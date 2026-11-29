@@ -20,6 +20,8 @@ from app.device_schemas import (
     DeviceOut,
     DeviceOwner,
     DevicePatch,
+    DeviceReview,
+    DeviceReviewOut,
     PingTestList,
     PingTestOut,
     PortFindingOut,
@@ -183,17 +185,53 @@ def update_device(
     if "device_type" in sent and body.device_type is not None:
         device.device_type = body.device_type
     if "owner_user_id" in sent:
-        if body.owner_user_id is not None:
-            site = db.get(Site, device.site_id)
-            if db.get(Membership, (site.circle_id, body.owner_user_id)) is None:
-                raise ApiError(
-                    400, "owner_not_member", "A device can only belong to someone in this Circle."
-                )
-        device.owner_user_id = body.owner_user_id
+        _check_owner(db, db.get(Site, device.site_id), body.owner_user_id)
+    _review(db, device, sent, body.owner_user_id, body.trusted)
+    db.commit()
+    return _detail(db, device)
+
+
+@router.post(
+    "/sites/{site_id}/devices/review",
+    response_model=DeviceReviewOut,
+    responses={400: {"model": ErrorOut}, 404: {"model": ErrorOut}},
+)
+def review_devices(
+    site_id: uuid.UUID, body: DeviceReview, user: CurrentUser, db: DB
+) -> DeviceReviewOut:
+    """Mark several devices trusted and/or say whose they are, in one request (#96: 37 new
+    devices to review, one sheet each). Admins and owners; every device must be on this site."""
+    site = require_site(db, user, site_id, Role.admin)
+    ids = set(body.device_ids)
+    devices = list(db.scalars(select(Device).where(Device.site_id == site.id, Device.id.in_(ids))))
+    if len(devices) != len(ids):
+        raise ApiError(404, "device_not_found", "One or more of those devices isn't on this site.")
+    sent = body.model_fields_set
+    if "owner_user_id" in sent:
+        _check_owner(db, site, body.owner_user_id)
+    for device in devices:
+        _review(db, device, sent, body.owner_user_id, body.trusted)
+    db.commit()
+    return DeviceReviewOut(updated=len(devices))
+
+
+def _check_owner(db: DB, site: Site, owner_user_id: uuid.UUID | None) -> None:
+    if owner_user_id is not None and db.get(Membership, (site.circle_id, owner_user_id)) is None:
+        raise ApiError(
+            400, "owner_not_member", "A device can only belong to someone in this Circle."
+        )
+
+
+def _review(
+    db: DB, device: Device, sent: set[str], owner_user_id: uuid.UUID | None, trusted: bool | None
+) -> None:
+    """Apply "whose is it" and "trusted" to one device (owner already checked)."""
+    if "owner_user_id" in sent:
+        device.owner_user_id = owner_user_id
         device.owner_set = True
-    if "trusted" in sent and body.trusted is not None:
-        device.trusted = body.trusted
-        if body.trusted:  # the person reviewed it: its "someone new joined" alert is done
+    if "trusted" in sent and trusted is not None:
+        device.trusted = trusted
+        if trusted:  # the person reviewed it: its "someone new joined" alert is done
             db.execute(
                 update(Alert)
                 .where(
@@ -204,8 +242,6 @@ def update_device(
                 )
                 .values(resolved_at=datetime.now(UTC))
             )
-    db.commit()
-    return _detail(db, device)
 
 
 

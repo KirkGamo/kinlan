@@ -60,6 +60,11 @@ def edit_devices_and_alerts(c, w, h):
         c.patch(f"{API}/devices/{w['device']}", json={"custom_name": "Lab router"}, headers=h),
         c.patch(f"{API}/devices/{w['device']}", json={"trusted": True}, headers=h),
         c.post(f"{API}/alerts/{w['alert']}/ack", headers=h),
+        c.post(
+            f"{API}/sites/{w['site']}/devices/review",
+            json={"device_ids": [w["device"]], "trusted": True},
+            headers=h,
+        ),
     ]
 
 
