@@ -1,11 +1,13 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, RefreshControl, StyleSheet, View } from 'react-native';
+import { Pressable, RefreshControl, StyleSheet, useWindowDimensions, View } from 'react-native';
+import Svg, { Path } from 'react-native-svg';
 
 import { useSiteSummary, type Circle, type Site } from '@/api/circles';
 import { useDevices, useMembers, type Device, type Member } from '@/api/overview';
 import { selectSite, useTabData } from '@/api/selection';
-import { Button, Card, Chips, ErrorCard, Loader, Screen, SectionLabel, Segmented, StatusChip, Text } from '@/components/ui';
+import { useReviewDevices } from '@/api/devices';
+import { Button, Card, Chips, decorative, ErrorCard, Loader, Screen, SectionLabel, Segmented, StatusChip, Text } from '@/components/ui';
 import { DeviceMap } from '@/features/devices/device-map';
 import { DeviceActions } from '@/features/devices/device-actions';
 import { DeviceSheet } from '@/features/devices/device-sheet';
@@ -18,7 +20,7 @@ import { useMe } from '@/api/session';
 import { SiteHeader } from '@/features/overview/site-header';
 import { useNow } from '@/hooks/use-now';
 import { haptics } from '@/haptics';
-import { colors, radius, size, space } from '@/theme';
+import { colors, radius, size, space, touch } from '@/theme';
 
 type View_ = 'people' | 'status' | 'map';
 const VIEWS: { key: View_; label: string }[] = [
@@ -118,6 +120,31 @@ function Live({ circle, site, sites, canManage }: { circle: Circle; site: Site; 
     setFilter(askedFilter as Filter);
   }
   const [refreshing, setRefreshing] = useState(false);
+  // Selecting new devices to review together (null: not selecting).
+  const [picking, setPicking] = useState<Set<string> | null>(null);
+  const review = useReviewDevices(site.id);
+  const toggle = (id: string) =>
+    setPicking((p) => {
+      if (!p) return p;
+      const next = new Set(p);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      haptics.tick();
+      return next;
+    });
+  const act = (body: { trusted: boolean; owner_user_id?: null }) => {
+    if (!picking?.size) return;
+    review.mutate(
+      { device_ids: [...picking], ...body },
+      {
+        onSuccess: () => {
+          haptics.confirm();
+          setPicking(null);
+        },
+        onError: haptics.reject,
+      },
+    );
+  };
 
   const stale = summary.data ? isStale(summary.data, now) : false;
   const list = devices.data ?? [];
@@ -175,6 +202,14 @@ function Live({ circle, site, sites, canManage }: { circle: Circle; site: Site; 
         <View key={g.key} style={styles.group}>
           {g.person ? (
             <PersonHeader name={g.title} items={g.items} stale={stale} me={g.key === meId} />
+          ) : g.key === 'review' && canManage && g.items.length > 1 ? (
+            <ReviewHeader
+              count={g.items.length}
+              picking={picking}
+              onStart={() => setPicking(new Set())}
+              onCancel={() => setPicking(null)}
+              onAll={() => setPicking(new Set(g.items.map((d) => d.id)))}
+            />
           ) : (
             <SectionLabel end={String(g.items.length)}>{g.title}</SectionLabel>
           )}
@@ -184,8 +219,9 @@ function Live({ circle, site, sites, canManage }: { circle: Circle; site: Site; 
                 key={d.id}
                 d={d}
                 stale={stale}
-                onPress={() => open(d.id)}
-                onActions={canManage ? (rename) => setActions({ device: d, rename }) : undefined}
+                picked={picking && g.key === 'review' ? picking.has(d.id) : undefined}
+                onPress={() => (picking && g.key === 'review' ? toggle(d.id) : open(d.id))}
+                onActions={canManage && !picking ? (rename) => setActions({ device: d, rename }) : undefined}
                 onPing={canManage ? () => open(d.id, true) : undefined}
               />
             ))
@@ -207,6 +243,7 @@ function Live({ circle, site, sites, canManage }: { circle: Circle; site: Site; 
 
   return (
     <Screen
+      fab={picking ? <ReviewBar count={picking.size} busy={review.isPending} error={review.isError ? review.error.message : null} onTrust={() => act({ trusted: true })} onShared={() => act({ trusted: true, owner_user_id: null })} /> : null}
       onReselectAtTop={() => {
         // Tapping Devices again at the top clears the filter.
         if (filter === 'all') return;
@@ -302,12 +339,15 @@ function PersonHeader({ name, items, stale, me }: { name: string; items: Device[
 function DeviceRow({
   d,
   stale,
+  picked,
   onPress,
   onActions,
   onPing,
 }: {
   d: Device;
   stale: boolean;
+  /** Selecting: whether this row is ticked; undefined when not selecting. */
+  picked?: boolean;
   onPress: () => void;
   /** Owners and admins: long-press opens quick actions (`true` opens on Rename). */
   onActions?: (rename: boolean) => void;
@@ -326,9 +366,10 @@ function DeviceRow({
             }
           : undefined
       }
-      accessibilityRole="button"
+      accessibilityRole={picked === undefined ? 'button' : 'checkbox'}
+      accessibilityState={picked === undefined ? undefined : { checked: picked }}
       accessibilityLabel={`${d.display_name}, ${st.label}${d.trusted ? ', trusted' : ''}. ${facts(d)}`}
-      accessibilityHint="Opens the device"
+      accessibilityHint={picked === undefined ? 'Opens the device' : undefined}
       // The same quick actions for TalkBack, where long-press isn't practical.
       accessibilityActions={
         onActions
@@ -348,9 +389,19 @@ function DeviceRow({
         else onPress();
       }}
       style={({ pressed }) => [styles.row, pressed && styles.pressed]}>
-      <View style={styles.icon}>
-        <DeviceIcon type={d.device_type} size={20} color={d.online && !stale ? colors.text : colors.text2} />
-      </View>
+      {picked === undefined ? (
+        <View style={styles.icon}>
+          <DeviceIcon type={d.device_type} size={20} color={d.online && !stale ? colors.text : colors.text2} />
+        </View>
+      ) : (
+        <View style={[styles.icon, picked ? styles.checkOn : styles.checkOff]}>
+          {picked ? (
+            <Svg width={20} height={20} viewBox="0 0 24 24" {...decorative}>
+              <Path d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z" fill={colors.onYellow} />
+            </Svg>
+          ) : null}
+        </View>
+      )}
       <View style={styles.rowText}>
         <Text role="title" numberOfLines={1}>
           {d.display_name}
@@ -364,6 +415,75 @@ function DeviceRow({
   );
 }
 
+
+/** The "Needs review" label, with Select / Cancel at its end and Select all while selecting. */
+function ReviewHeader({
+  count,
+  picking,
+  onStart,
+  onCancel,
+  onAll,
+}: {
+  count: number;
+  picking: Set<string> | null;
+  onStart: () => void;
+  onCancel: () => void;
+  onAll: () => void;
+}) {
+  return (
+    <View>
+      <View style={styles.reviewHead}>
+        <Text role="silk" color="text2">
+          {`Needs review · ${count}`}
+        </Text>
+        <Pressable
+          onPress={picking ? onCancel : onStart}
+          accessibilityRole="button"
+          accessibilityLabel={picking ? 'Stop selecting' : 'Select devices to review together'}
+          style={({ pressed }) => [styles.reviewLink, pressed && styles.pressed]}>
+          <Text role="silk" color="yellow">
+            {picking ? 'Cancel' : 'Select'}
+          </Text>
+        </Pressable>
+      </View>
+      {picking && picking.size < count ? (
+        <Pressable onPress={onAll} accessibilityRole="button" style={({ pressed }) => [styles.reviewLink, pressed && styles.pressed]}>
+          <Text role="labelSmall" color="yellow">{`Select all ${count}`}</Text>
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
+
+/**
+ * Takes the floating slot while selecting: how many, then two answers for all of them. Both trust
+ * them, so they leave Needs review; the second also says they're shared (in the sheet, choosing
+ * an owner alone leaves a device new, which in a batch would read as nothing happening).
+ */
+function ReviewBar({
+  count,
+  busy,
+  error,
+  onTrust,
+  onShared,
+}: {
+  count: number;
+  busy: boolean;
+  error: string | null;
+  onTrust: () => void;
+  onShared: () => void;
+}) {
+  const { width } = useWindowDimensions();
+  return (
+    <View style={[styles.bar, { width: width - 2 * space.gutter }]}>
+      <Text role="bodySmall" color={error ? 'red' : 'text2'} accessibilityLiveRegion="polite">
+        {error ?? (count ? `${count} selected` : 'Tap the devices to review together.')}
+      </Text>
+      <Button label="Mark as trusted" onPress={onTrust} disabled={!count} loading={busy} />
+      <Button label="Trust as shared" variant="ghost" onPress={onShared} disabled={!count || busy} />
+    </View>
+  );
+}
 
 const styles = StyleSheet.create({
   center: { minHeight: size.loading, alignItems: 'center', justifyContent: 'center' },
@@ -385,4 +505,17 @@ const styles = StyleSheet.create({
   pressed: { backgroundColor: colors.raised },
   icon: { width: size.well, height: size.well, borderRadius: radius.pill, backgroundColor: colors.raised, alignItems: 'center', justifyContent: 'center' },
   rowText: { flex: 1, gap: 2 },
+  checkOn: { backgroundColor: colors.yellow },
+  checkOff: { backgroundColor: 'transparent', borderWidth: 2, borderColor: colors.unlitRing },
+  reviewHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: touch.min },
+  reviewLink: { minHeight: touch.min, justifyContent: 'center', paddingHorizontal: space.s1 },
+  bar: {
+    gap: space.s2,
+    padding: space.s3,
+    backgroundColor: colors.card,
+    borderRadius: radius.card,
+    borderCurve: 'continuous',
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
 });
