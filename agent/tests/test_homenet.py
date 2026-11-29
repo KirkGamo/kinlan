@@ -370,3 +370,49 @@ def test_no_web_check_away_from_the_site(buffer):
     rt.start()
     rt.check_web()
     assert buffer.count() == 0
+
+
+GUEST_ROUTER = "aa:aa:aa:aa:aa:aa"  # a guest house that also uses 192.168.1.0/24 (Nov 27)
+
+
+def test_a_network_with_the_same_addresses_says_so_in_plain_words(buffer, caplog):
+    laptop = Laptop()
+    laptop.gateway_mac = lambda ip: GUEST_ROUTER if ip == "192.168.1.1" else None
+    rt = runtime(buffer, laptop)
+    with caplog.at_level("DEBUG", logger="kinlan.runner"):
+        rt.start()
+    assert rt.where is Where.AWAY
+    expected = (
+        "This PC is on a different network from Home's. It uses the same addresses "
+        "(192.168.1.x) but has a different router, so it isn't Home. Waiting until the PC is "
+        "back on Home's network."
+    )
+    assert rt.not_here() == expected
+    warnings = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+    assert warnings == [expected]
+    debug = [r.getMessage() for r in caplog.records if r.levelname == "DEBUG"]
+    assert any(GUEST_ROUTER in line and ROUTER in line for line in debug)
+    assert not any(GUEST_ROUTER in line for line in warnings)
+
+
+def test_another_subnet_names_each_subnet_once(buffer, caplog):
+    laptop = Laptop()
+    laptop.go(SCHOOL)
+    rt = runtime(buffer, laptop)
+    with caplog.at_level("WARNING", logger="kinlan.runner"):
+        rt.start()
+    (warning,) = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+    assert warning == (
+        "The agent's PC isn't on Home's network right now (it's on 10.124.36.0/22). "
+        "Home's is 192.168.1.0/24. Waiting."
+    )
+    assert ROUTER not in warning
+
+
+@pytest.mark.parametrize(
+    ("cidr", "shown"),
+    [("192.168.1.0/24", "192.168.1.x"), ("172.16.0.0/16", "172.16.x.x"), ("10.0.0.0/8", "10.x.x.x"),
+     ("10.124.36.0/22", "10.124.36.0 to 10.124.39.255"), ("nonsense", "nonsense")],
+)
+def test_address_ranges_read_like_people_write_them(cidr, shown):
+    assert homenet.address_range(cidr) == shown
