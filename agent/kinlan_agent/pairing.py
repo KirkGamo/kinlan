@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import platform
 import socket
+import sqlite3
 from collections.abc import Callable
 
 import httpx
@@ -168,14 +169,18 @@ def status(say: Callable[[str], None] = print) -> int:
             token_state = "saved, readable from an administrator terminal"
         else:
             token_state = "MISSING: pair again"
-        with Buffer(config.buffer_file(site)) as buffer:
-            waiting, last = buffer.count(), buffer.get_meta("last_upload_at")
+        try:
+            with Buffer(config.buffer_file(site)) as buffer:
+                count, last = buffer.count(), buffer.get_meta("last_upload_at")
+            upload, waiting = last or "never", f"{count} items in the buffer"
+        except sqlite3.Error:  # the folder is writable by administrators only
+            upload = waiting = "readable from an administrator terminal"
         say("")
         say(f"Site:         {site.site_name} ({site.site_id})")
         say(f"Agent:        {site.agent_id} (token {token_state})")
         say(f"Its network:  {homenet.home_description(site)}")
         say(f"Now:          {_HERE[homenet.where(site, network)]}")
-        say(f"Last upload:  {last or 'never'}")
-        say(f"Waiting:      {waiting} items in the buffer")
+        say(f"Last upload:  {upload}")
+        say(f"Waiting:      {waiting}")
         healthy = healthy and (has_token or path.exists())
     return 0 if healthy else 1

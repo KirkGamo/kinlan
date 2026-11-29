@@ -107,6 +107,32 @@ def stop_agents(exe: Path, procs=None, me: int | None = None) -> int:
     return len(stopped)
 
 
+# Who may do what in the data folder. %ProgramData% lets every user create files in its
+# subfolders, so without this a user who isn't an administrator could drop a DLL next to
+# KinLAN-Agent.exe and have the SYSTEM task load it at boot.
+_FOLDER_GRANTS = [
+    "*S-1-5-18:(OI)(CI)F",  # SYSTEM: the startup task
+    "*S-1-5-32-544:(OI)(CI)F",  # Administrators: pair, install, update
+    "*S-1-5-32-545:(OI)(CI)RX",  # Users: read and run only (status, the logs)
+]
+
+
+def _icacls(args: list[str]) -> subprocess.CompletedProcess:
+    return subprocess.run(["icacls", *args], capture_output=True, text=True)
+
+
+def secure_home(home: Path | None = None) -> bool:
+    """Make the data folder writable by SYSTEM and Administrators only, dropping what it
+    inherits from %ProgramData% (Users: create files; CREATOR OWNER: full control). Files
+    inside that inherit their permissions follow. Needs an elevated prompt; True if it worked."""
+    if sys.platform != "win32":
+        return False
+    home = home or home_dir()
+    home.mkdir(parents=True, exist_ok=True)
+    result = _icacls([str(home), "/inheritance:r", "/grant:r", *_FOLDER_GRANTS])
+    return result.returncode == 0
+
+
 def task_xml(program: Path, arguments: str) -> str:
     """The startup task: at boot, as SYSTEM with the highest privileges, on battery too, with
     no time limit, restarted every minute if it stops (it exits only on errors), one copy."""
@@ -162,6 +188,10 @@ def install(
         run(["/End", "/TN", TASK])
     if frozen():
         stop_agents((home or home_dir()) / EXE_NAME)
+    if sys.platform == "win32" and not secure_home(home):
+        say("Windows refused to lock the KinLAN folder to administrators, so the agent "
+            "wasn't installed. Run this again from an administrator terminal.")
+        return 1
     program, arguments = launcher(home)
     with tempfile.TemporaryDirectory() as tmp:
         definition = Path(tmp) / "kinlan-agent-task.xml"
