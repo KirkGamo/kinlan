@@ -26,7 +26,11 @@ export default function NewSiteScreen() {
   return (
     <FormScreen>
       <Text role="body" color="text2">
-        A site is one network, like your home Wi-Fi or a lab. You’ll pair a PC on it next.
+        A site is one network, like your home Wi-Fi or a lab. Next you’ll pair the KinLAN Agent
+        with it.
+      </Text>
+      <Text role="body" color="text2">
+        The KinLAN Agent is a small program on a Windows PC on this network. It does the checking.
       </Text>
       <TextField
         label="Site name"
