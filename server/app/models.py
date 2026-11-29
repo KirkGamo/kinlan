@@ -260,6 +260,8 @@ class Device(Base):
     )
     custom_name: Mapped[str | None] = mapped_column(String(80))
     owner_user_id: Mapped[uuid.UUID | None] = _fk("users.id", nullable=True, ondelete="SET NULL")
+    # Someone answered "Whose is this?" (a person or Shared); no owner then means Shared.
+    owner_set: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     trusted: Mapped[bool] = mapped_column(Boolean, default=False)
     baseline: Mapped[bool] = mapped_column(Boolean, default=False)
     first_seen_at: Mapped[datetime] = _ts(default=True)

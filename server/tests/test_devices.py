@@ -204,3 +204,17 @@ def test_another_circles_devices_look_like_they_do_not_exist(client, ana, eve, a
     r = client.get(f"{API}/sites/{home['id']}/devices", headers=eve.h)
     assert r.status_code == 404 and r.json()["error"]["code"] == "site_not_found"
     assert not client.get(f"{API}/devices/{device}", headers=ana.h).json()["trusted"]
+
+
+def test_owner_set_tells_shared_from_not_yet_answered(client, ana, agent, home):
+    """A new device has no owner and nobody answered "Whose is this?"; Shared is a choice (#96)."""
+    ids = seeded(client, agent)
+    url = f"{API}/devices/{ids[PHONE[0]]}"
+    fresh = client.get(url, headers=ana.h).json()
+    assert fresh["owner"] is None and fresh["owner_set"] is False
+    shared = client.patch(url, json={"owner_user_id": None}, headers=ana.h).json()
+    assert shared["owner"] is None and shared["owner_set"] is True
+    listed = next(d for d in devices(client, ana, home["id"]) if d["id"] == ids[PHONE[0]])
+    assert listed["owner_set"] is True
+    renamed = client.patch(url, json={"custom_name": "Hall phone"}, headers=ana.h).json()
+    assert renamed["owner_set"] is True  # other edits keep the answer

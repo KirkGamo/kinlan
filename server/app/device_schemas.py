@@ -25,6 +25,9 @@ class DeviceOut(BaseModel):
     ip: str | None
     device_type: DeviceType
     owner: DeviceOwner | None
+    owner_set: bool = Field(
+        False, description="Someone said whose it is; with no owner that means Shared, else unset"
+    )
     trusted: bool
     baseline: bool = Field(description="Found by the first scan after pairing")
     needs_review: bool = Field(description="Joined after the baseline and nobody trusted it yet")
