@@ -194,3 +194,34 @@ def test_only_one_agent_runs_at_a_time():
 
     ctypes.WinDLL("kernel32").CloseHandle(ctypes.c_void_p(first))
     installer.single_instance(name)  # free again once the first agent is gone
+
+
+windows_only = pytest.mark.skipif(sys.platform != "win32", reason="folder permissions are Windows")
+
+
+@windows_only
+def test_install_locks_the_data_folder_to_administrators(paired, no_real_icacls):
+    """%ProgramData% lets any user create files in its subfolders: a DLL dropped next to the
+    exe would run as SYSTEM at boot. Only SYSTEM and Administrators may write there."""
+    tasks = FakeScheduler()
+    assert installer.install(lambda _: None, tasks, is_admin=lambda: True, home=paired) == 0
+    [args] = no_real_icacls.calls
+    assert args[:3] == [str(paired), "/inheritance:r", "/grant:r"]
+    assert sorted(args[3:]) == sorted(
+        ["*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F", "*S-1-5-32-545:(OI)(CI)RX"]
+    )
+
+
+@windows_only
+def test_install_stops_if_the_folder_cant_be_locked(paired, no_real_icacls):
+    no_real_icacls.returncode = 5
+    tasks, said = FakeScheduler(), []
+    assert installer.install(said.append, tasks, is_admin=lambda: True, home=paired) == 1
+    assert "/Create" not in [c[0] for c in tasks.calls]
+    assert "lock the KinLAN folder" in said[0]
+
+
+def test_securing_the_folder_does_nothing_off_windows(tmp_path, monkeypatch, no_real_icacls):
+    monkeypatch.setattr(sys, "platform", "linux")
+    assert installer.secure_home(tmp_path) is False
+    assert no_real_icacls.calls == []

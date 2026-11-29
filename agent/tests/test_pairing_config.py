@@ -174,3 +174,20 @@ def test_status_before_and_after_pairing():
     said.clear()
     assert pairing.status(say=said.append) == 0
     assert any("Home" in line for line in said) and any("never" in line for line in said)
+
+
+def test_status_from_a_normal_terminal_explains_the_locked_buffer(monkeypatch):
+    """The data folder is writable by administrators only, so SQLite may refuse to open the
+    buffer from a terminal that isn't elevated. Status says so instead of crashing."""
+    import sqlite3
+
+    config.save(config.AgentConfig(agent_id="agent-1", site_id="s", site_name="Home"))
+    tokenstore.save_token("tok")
+
+    def locked(*_args, **_kwargs):
+        raise sqlite3.OperationalError("unable to open database file")
+
+    monkeypatch.setattr(pairing, "Buffer", locked)
+    said = []
+    assert pairing.status(say=said.append) == 0
+    assert "Waiting:      readable from an administrator terminal" in said

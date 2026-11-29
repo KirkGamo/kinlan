@@ -162,6 +162,8 @@ def _run_cloud() -> int:
         print("The KinLAN Agent is already running on this PC (the startup task, or another "
               "window). Check it with: kinlan-agent status", file=sys.stderr)
         return 1
+    if tokenstore.is_admin():
+        installer.secure_home()  # PCs installed by an older agent get the locked folder too
     setup_logging(settings.log_level)
     from kinlan_agent.buffer import Buffer
     from kinlan_agent.runner import run_sites  # imported here: it loads Scapy
