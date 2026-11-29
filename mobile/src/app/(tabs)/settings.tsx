@@ -2,7 +2,7 @@ import * as Clipboard from 'expo-clipboard';
 import Constants from 'expo-constants';
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Platform, Pressable, StyleSheet, Switch, View } from 'react-native';
+import { Platform, Pressable, Share, StyleSheet, Switch, View } from 'react-native';
 
 import { useSites, type Circle, type Role, type Site } from '@/api/circles';
 import { useMembers, type Member } from '@/api/overview';
@@ -19,10 +19,10 @@ import {
   useUpdateAlertSettings,
   type AlertSettings,
 } from '@/api/settings';
-import { Button, Card, Chips, Loader, Mark, Screen, SectionLabel, Sheet, StatusChip, Text, Wordmark } from '@/components/ui';
+import { Button, Card, Chips, ErrorCard, Loader, Mark, Screen, SectionLabel, Sheet, StatusChip, Text, Wordmark } from '@/components/ui';
 import { AccountButton, ROLE_WORD } from '@/features/account/account-sheet';
 import { Avatar } from '@/features/account/avatar';
-import { SITE_STATUS } from '@/features/overview/site-header';
+import { SITE_STATUS, siteStatusLine } from '@/features/overview/site-header';
 import { haptics, setHapticsEnabled, useHapticsEnabled } from '@/haptics';
 import { colors, radius, size, space } from '@/theme';
 
@@ -111,9 +111,7 @@ function MembersSection({ circle }: { circle: Circle }) {
           <Loader label="Loading members" />
         </Card>
       ) : members.isError ? (
-        <Text role="bodySmall" color="red">
-          {members.error.message}
-        </Text>
+        <ErrorCard message={members.error.message} onRetry={() => void members.refetch()} />
       ) : (
         members.data.map((m) => {
           const mine = m.user_id === me.data?.id;
@@ -142,7 +140,13 @@ function MembersSection({ circle }: { circle: Circle }) {
           );
         })
       )}
-      {isOwner ? <Button label="Invite a member" onPress={() => setInviting(true)} /> : null}
+      {isOwner ? (
+        <Button label="Invite a member" onPress={() => setInviting(true)} />
+      ) : (
+        <Text role="bodySmall" color="text2">
+          Only an owner can invite people.
+        </Text>
+      )}
       <MemberSheet circle={circle} member={picked} onClose={() => setPicked(null)} />
       <InviteSheet circle={circle} open={inviting} onClose={() => setInviting(false)} />
     </>
@@ -206,16 +210,47 @@ function MemberSheet({ circle, member, onClose }: { circle: Circle; member: Memb
   );
 }
 
+/** The text the share menu sends: what to tap, in the app's own words. */
+function inviteMessage(circleName: string, code: string) {
+  return `Join my KinLAN Circle ${circleName}: open KinLAN, tap Join with an invite code, and type ${code}.`;
+}
+
+/** React Native's Share works on Android and iOS; on the web it needs the browser's share API. */
+const canShare =
+  Platform.OS !== 'web' || (typeof navigator !== 'undefined' && typeof navigator.share === 'function');
+
 function InviteSheet({ circle, open, onClose }: { circle: Circle; open: boolean; onClose: () => void }) {
   const invite = useCreateInvite(circle.id);
   const [role, setRole] = useState<Role>('viewer');
   const [copied, setCopied] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
   const code = invite.data?.code;
   const close = () => {
     invite.reset();
     setCopied(false);
+    setCopyFailed(false);
     onClose();
   };
+
+  async function copy(text: string) {
+    try {
+      await Clipboard.setStringAsync(text);
+      haptics.confirm();
+      setCopyFailed(false);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2_000);
+    } catch {
+      setCopyFailed(true); // the code itself is selectable
+    }
+  }
+
+  async function share(text: string) {
+    try {
+      await Share.share({ message: inviteMessage(circle.name, text) });
+    } catch {
+      await copy(text); // no share menu: copying is the next best thing
+    }
+  }
   return (
     <Sheet open={open} onClose={close} title="Invite a member">
       {code ? (
@@ -231,15 +266,23 @@ function InviteSheet({ circle, open, onClose }: { circle: Circle; open: boolean;
           <Text role="bodySmall" color="text2">
             Works once and expires in 7 days.
           </Text>
+          {canShare ? (
+            <Button
+              label="Share code"
+              onPress={() => void share(code)}
+              accessibilityHint="Opens your phone's share menu with the code and how to use it"
+            />
+          ) : null}
           <Button
             label={copied ? 'Copied' : 'Copy code'}
-            onPress={async () => {
-              await Clipboard.setStringAsync(code);
-              haptics.confirm();
-              setCopied(true);
-              setTimeout(() => setCopied(false), 2_000);
-            }}
+            variant={canShare ? 'ghost' : 'primary'}
+            onPress={() => void copy(code)}
           />
+          {copyFailed ? (
+            <Text role="bodySmall" color="text2" accessibilityRole="alert">
+              Select the code to copy
+            </Text>
+          ) : null}
           <Button label="Make another" variant="ghost" onPress={() => invite.reset()} />
         </>
       ) : (
@@ -287,7 +330,7 @@ function SitesSection({ circle }: { circle: Circle }) {
           </Text>
         </Card>
       ) : (
-        sites.data.map((s) => <SiteRow key={s.id} site={s} manage={manage} />)
+        sites.data.map((s) => <SiteRow key={s.id} site={s} manage={manage} now={sites.dataUpdatedAt} />)
       )}
       {manage ? (
         <Button
@@ -300,7 +343,8 @@ function SitesSection({ circle }: { circle: Circle }) {
   );
 }
 
-function SiteRow({ site, manage }: { site: Site; manage: boolean }) {
+/** `now` is when the list was fetched, so "last heard from" matches the data it describes. */
+function SiteRow({ site, manage, now }: { site: Site; manage: boolean; now: number }) {
   const st = SITE_STATUS[site.status];
   const pair = site.status === 'pending' && manage;
   return (
@@ -318,7 +362,7 @@ function SiteRow({ site, manage }: { site: Site; manage: boolean }) {
       <View style={styles.rowText}>
         <Text role="title">{site.name}</Text>
         <Text role="bodySmall" color="text2">
-          {site.cidr ? `${site.cidr} · router ${site.gateway_ip ?? 'unknown'}` : 'Waiting for its agent'}
+          {siteStatusLine(site, now)}
         </Text>
       </View>
       {pair ? (
