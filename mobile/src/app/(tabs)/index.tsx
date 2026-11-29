@@ -79,8 +79,7 @@ function Live({ circle, site, sites }: { circle: Circle; site: Site; sites: Site
 
   if (!s) {
     return (
-      <Screen title={site.name}>
-        {header}
+      <Screen title={site.name} header={header}>
         <LightStrip lights={UNLIT} igniteKey="loading" />
         {summary.isError ? (
           <ErrorCard message={summary.error.message} onRetry={() => void summary.refetch()} />
@@ -120,11 +119,11 @@ function Live({ circle, site, sites }: { circle: Circle; site: Site; sites: Site
   return (
     <Screen
       title={site.name}
+      header={header}
       fab={(collapsed: boolean) => <DiagnoseFab onPress={diagnose} collapsed={collapsed} canRun={canManage} />}
       refreshControl={
         <RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.tint} colors={[colors.onYellow]} progressBackgroundColor={colors.yellow} />
       }>
-      {header}
       <LightStrip lights={lit} igniteKey={`${site.id}-${ignite}`} request={lightRequest}
         onDiagnose={canManage ? (stale ? undefined : diagnose) : diagnose}
         diagnoseLabel={canManage ? 'Run diagnose' : 'See the last diagnose'}
@@ -277,8 +276,7 @@ function DevicesRow({ summary, stale }: { summary: SiteSummary; stale: boolean }
 function Unpaired({ site, sites, canManage }: { site: Site; sites: Site[]; canManage: boolean }) {
   const styles = useStyles();
   return (
-    <Screen title={site.name}>
-      <SiteHeader site={site} sites={sites} sub="Not paired yet" onSwitch={selectSite} />
+    <Screen title={site.name} header={<SiteHeader site={site} sites={sites} sub="Not paired yet" onSwitch={selectSite} />}>
       <LightStrip lights={UNLIT} igniteKey="pending" />
       <Card style={styles.verdict}>
         <StatusChip tone="neutral" label="Not paired" />
