@@ -93,33 +93,40 @@ function Live({ circle, site, sites }: { circle: Circle; site: Site; sites: Site
   }
 
   const lit = lights(s, now);
-  // The first failing light; with the agent offline every light is unlit, so This PC explains it.
+  // The first failing light; with the agent offline every light is unlit, so Agent PC explains it.
   // If everything is green again by the time the push is tapped, nothing opens.
   const failing = lit.findIndex((l) => l.state === 'fail');
   const lightIndex = failing >= 0 ? failing : isStale(s, now) ? 0 : -1;
   const lightRequest = askedLight === 'failing' && lightIndex >= 0 ? { id: at ?? 'failing', index: lightIndex } : undefined;
-  const v = verdict(s, now, lit);
+  const v = verdict(s, now, lit, site.name);
   const canManage = manages(circle);
-  const open = problems(s, now, v, canManage);
+  const open = problems(s, now, v, canManage, site.name);
   const stale = staleNow;
-  const diagnose = () => router.push({ pathname: '/diagnose', params: { site: site.id, run: stale ? '0' : '1' } });
+  // Viewers can't run one, so Diagnose opens on the last result for them (it explains why).
+  const diagnose = () =>
+    router.push({ pathname: '/diagnose', params: { site: site.id, run: canManage && !stale ? '1' : '0' } });
+  const reviewDevices = () =>
+    router.navigate({ pathname: '/devices', params: { filter: 'review', at: String(++taps.current) } });
   // Each problem opens exactly where it's dealt with: an outage runs Diagnose (owners and admins),
   // new devices open Devices filtered to Needs review, anything else opens Alerts.
   const openProblem = (p: Problem) => {
     // `taps` makes each tap a new link, so Devices applies the filter again.
     if (p.key === 'outage' && canManage) diagnose();
-    else if (p.key === 'review') router.navigate({ pathname: '/devices', params: { filter: 'review', at: String(++taps.current) } });
+    else if (p.key === 'review') reviewDevices();
     else router.navigate(p.to);
   };
 
   return (
     <Screen
-      fab={canManage ? (collapsed: boolean) => <DiagnoseFab onPress={diagnose} collapsed={collapsed} /> : null}
+      fab={(collapsed: boolean) => <DiagnoseFab onPress={diagnose} collapsed={collapsed} canRun={canManage} />}
       refreshControl={
         <RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.yellow} colors={[colors.onYellow]} progressBackgroundColor={colors.yellow} />
       }>
       {header}
-      <LightStrip lights={lit} igniteKey={`${site.id}-${ignite}`} request={lightRequest} onDiagnose={canManage && !stale ? diagnose : undefined} />
+      <LightStrip lights={lit} igniteKey={`${site.id}-${ignite}`} request={lightRequest}
+        onDiagnose={canManage ? (stale ? undefined : diagnose) : diagnose}
+        diagnoseLabel={canManage ? 'Run diagnose' : 'See the last diagnose'}
+      />
 
       <Card style={styles.verdict}>
         <Perforation />
@@ -178,7 +185,7 @@ function Live({ circle, site, sites }: { circle: Circle; site: Site; sites: Site
       )}
 
       <SectionLabel>Health</SectionLabel>
-      <HealthCard score={s.score} grade={s.grade} summary={s.grade_summary} deductions={s.deductions} sweepKey={`${site.id}-${ignite}`} />
+      <HealthCard score={s.score} grade={s.grade} summary={s.grade_summary} deductions={s.deductions} sweepKey={`${site.id}-${ignite}`} onDevices={reviewDevices} />
 
       {/* The heading opens the full history (Site detail); the chart itself is for dragging. */}
       <Pressable
@@ -215,16 +222,17 @@ function Live({ circle, site, sites }: { circle: Circle; site: Site; sites: Site
 }
 
 /**
- * The Diagnose pill (owners and admins): opens Diagnose and starts a run. Shrinks to its glyph
- * while the page scrolls down, so it doesn't cover the cards (after-critique, #96).
+ * The Diagnose pill: opens Diagnose and, for owners and admins, starts a run (viewers see the last
+ * result). Shrinks to its glyph while the page scrolls down, so it doesn't cover the cards
+ * (after-critique, #96).
  */
-function DiagnoseFab({ onPress, collapsed }: { onPress: () => void; collapsed: boolean }) {
+function DiagnoseFab({ onPress, collapsed, canRun }: { onPress: () => void; collapsed: boolean; canRun: boolean }) {
   return (
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel="Diagnose"
-      accessibilityHint="Runs the six checks to find where the network breaks"
+      accessibilityHint={canRun ? 'Runs the six checks to find where the network breaks' : 'Shows the last check of where the network breaks'}
       style={({ pressed }) => [styles.fab, collapsed && styles.fabCollapsed, pressed && styles.fabPressed]}>
       <Svg width={20} height={20} viewBox="0 0 24 24" {...decorative}>
         <Path
@@ -282,6 +290,9 @@ function Unpaired({ site, sites, canManage }: { site: Site; sites: Site[]; canMa
           {canManage
             ? 'The lights come on once a PC on this network runs the KinLAN agent. It takes about two minutes.'
             : 'An owner or admin of this Circle needs to pair a PC on this network. The lights come on once they do.'}
+        </Text>
+        <Text role="bodySmall" color="text2">
+          The KinLAN Agent is a small program on a Windows PC on this network. It does the checking.
         </Text>
         {canManage ? (
           <Button label="Pair the agent" onPress={() => router.push({ pathname: '/onboarding/pair', params: { site: site.id } })} />

@@ -28,12 +28,15 @@ export function HealthCard({
   summary,
   deductions,
   sweepKey,
+  onDevices,
 }: {
   score: number;
   grade: string;
   summary: string;
   deductions: Deduction[];
   sweepKey: string;
+  /** Opens the devices to review: the "new devices" reason becomes a link. */
+  onDevices?: () => void;
 }) {
   const reduce = useReducedMotion();
   const [open, setOpen] = useState(false);
@@ -76,6 +79,10 @@ export function HealthCard({
           </Text>
         </View>
       </View>
+      {/* The scale (server app/health.py GRADES: A 90+, B 80+, C 70+, D 60+, else F). */}
+      <Text role="bodySmall" color="text2">
+        A is 90 or more, C is 70–79. Lower means more problems in the last 24 hours.
+      </Text>
       <Pressable
         onPress={() => setOpen((o) => !o)}
         accessibilityRole="button"
@@ -90,7 +97,21 @@ export function HealthCard({
           {deductions.length === 0 ? (
             <Row reason="No deductions: every factor is healthy." detail="" points={0} />
           ) : (
-            deductions.map((d) => <Row key={d.factor} reason={d.reason} detail={d.detail} points={d.points} />)
+            deductions.map((d) =>
+              d.factor === 'devices' && onDevices ? (
+                <Pressable
+                  key={d.factor}
+                  onPress={onDevices}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${d.reason} Minus ${d.points} points.`}
+                  accessibilityHint="Opens Devices to review them"
+                  style={({ pressed }) => pressed && styles.pressed}>
+                  <Row reason={d.reason} detail="Tap to review them in Devices." points={d.points} />
+                </Pressable>
+              ) : (
+                <Row key={d.factor} reason={d.reason} detail={d.detail} points={d.points} />
+              ),
+            )
           )}
         </View>
       ) : null}
