@@ -5,6 +5,7 @@ import Svg, { Path } from 'react-native-svg';
 import type { Site, SiteStatus } from '@/api/circles';
 import { decorative, Sheet, StatusChip, Text, type ChipTone } from '@/components/ui';
 import { AccountButton } from '@/features/account/account-sheet';
+import { ago } from '@/features/overview/model';
 import { colors, radius, size, space, touch, type } from '@/theme';
 
 export const SITE_STATUS: Record<SiteStatus, { tone: ChipTone; label: string }> = {
@@ -13,6 +14,12 @@ export const SITE_STATUS: Record<SiteStatus, { tone: ChipTone; label: string }> 
   unreachable: { tone: 'down', label: 'Unreachable' },
   pending: { tone: 'neutral', label: 'Not paired' },
 };
+
+/** A site's state in plain words for list rows: paired or not, and when its agent last reported. */
+export function siteStatusLine(site: Site, now: number): string {
+  if (site.status === 'pending') return 'Not paired yet';
+  return site.last_seen_at ? `Paired · last heard from ${ago(site.last_seen_at, now)}` : 'Paired';
+}
 
 /**
  * The tab header. Overview leads with the site name (Title large, so it never competes with the
@@ -34,6 +41,11 @@ export function SiteHeader({
   title?: string;
 }) {
   const [open, setOpen] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
+  const openSwitcher = () => {
+    setNow(Date.now()); // "last heard from" counts from when the switcher opens
+    setOpen(true);
+  };
   const many = sites.length > 1;
   const chevron = (size: number, color: string) => (
     <Svg width={size} height={size} viewBox="0 0 24 24" {...decorative}>
@@ -50,7 +62,7 @@ export function SiteHeader({
             </Text>
             <Pressable
               disabled={!many}
-              onPress={() => setOpen(true)}
+              onPress={openSwitcher}
               accessibilityRole={many ? 'button' : undefined}
               accessibilityLabel={many ? `${site.name}, ${sub}. Switch site` : `${site.name}, ${sub}`}
               style={({ pressed }) => [styles.subRow, pressed && styles.pressed]}>
@@ -67,7 +79,7 @@ export function SiteHeader({
           <>
             <Pressable
               disabled={!many}
-              onPress={() => setOpen(true)}
+              onPress={openSwitcher}
               accessibilityRole={many ? 'button' : 'header'}
               accessibilityLabel={many ? `${site.name}. Switch site` : site.name}
               style={({ pressed }) => [styles.name, pressed && styles.pressed]}>
@@ -100,7 +112,7 @@ export function SiteHeader({
                   <View style={styles.rowText}>
                     <Text role="title">{s.name}</Text>
                     <Text role="bodySmall" color="text2">
-                      {current ? 'Showing now' : (s.cidr ?? 'Waiting for its agent')}
+                      {current ? `Showing now · ${siteStatusLine(s, now)}` : siteStatusLine(s, now)}
                     </Text>
                   </View>
                   <StatusChip tone={st.tone} label={st.label} />
