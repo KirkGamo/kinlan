@@ -126,7 +126,7 @@ kinlan/
 │   └── app.json, eas.json, package.json
 └── docs/ {KinLAN_Technical_Plan.md, design/briefs/, diagrams/, screenshots/, test-results/}
 ```
-For the final zip, `/SourceCode` = a clean copy of the repository. Make it with `git archive --format=zip -o SourceCode.zip v1.0.0`, which contains only committed files, so `.claude/`, `CLAUDE.md`, `.impeccable/`, `course/`, `node_modules`, `.venv` and `.env` are left out automatically.
+For the final zip, `/SourceCode` = a clean copy of the repository. Make it with `git archive --format=zip -o SourceCode.zip v1.0.1`, which contains only committed files, so `.claude/`, `CLAUDE.md`, `.impeccable/`, `course/`, `node_modules`, `.venv` and `.env` are left out automatically.
 
 ### 2.2 One-time setup (Sprint 0)
 | Step | Command / action |
@@ -777,7 +777,7 @@ fi
 |---|---|
 | `agent-v1.0.0` | Agent release. Triggers the Windows build and attaches `KinLAN-Agent.exe` to a GitHub Release. |
 | `app-v1.0.0` | The APK version submitted, matching `version` in `app.json` |
-| `v1.0.0` | The whole platform as submitted on Dec 4. Tag it before you build the zip. |
+| `v1.0.1` | The whole platform as submitted on Dec 4. Tag it before you build the zip. |
 
 Keep a short `CHANGELOG.md` with one section per tag (Added / Changed / Fixed), copied from the squash-merge titles.
 

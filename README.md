@@ -34,7 +34,7 @@ The agent runs on one PC that stays on inside the network you want to watch. Onl
 
 **One laptop, several sites:** a laptop can monitor more than one network, such as home and a lab you're allowed to monitor. Add the second site in the app, then run `KinLAN-Agent.exe` while the laptop is on that network and answer **yes** to pair it (or run `KinLAN-Agent.exe pair` there). Each site keeps its own pairing and is monitored only while the laptop is on its network; `status` lists them all. Pairing again on a network a site already uses replaces that site's pairing.
 
-**Npcap** (optional, recommended): with [Npcap](https://npcap.com/#download) installed (it also comes with Wireshark), a device scan takes about 7 s; without it the agent falls back to Windows' own ARP lookup, about 14 s per /24. Npcap's licence doesn't allow bundling it.
+**Npcap** (optional, recommended): with [Npcap](https://npcap.com/#download) installed (it also comes with Wireshark), a device scan takes about 9.5 s; without it the agent falls back to Windows' own ARP lookup, about 15 s per /24. Npcap's licence doesn't allow bundling it.
 
 From an administrator terminal: `KinLAN-Agent.exe status` shows the pairing, the startup task and the last upload; `KinLAN-Agent.exe uninstall` removes the startup task (the pairing and history stay). Everything the agent keeps is in `%ProgramData%\KinLAN` (settings, the encrypted token, the offline buffer and `logs\`).
 
@@ -57,7 +57,7 @@ Try the agent on your own network, with no cloud connection (Ctrl+C to stop):
 ```bash
 python -m kinlan_agent run --local
 ```
-It shows this PC's network, the devices on it, a six-step diagnose, and a live monitor with the health grade. No administrator rights are needed; with Npcap installed (it comes with Wireshark) the device scan takes about 7 s instead of 14 s.
+It shows this PC's network, the devices on it, a six-step diagnose, and a live monitor with the health grade. No administrator rights are needed; with Npcap installed (it comes with Wireshark) the device scan takes about 9.5 s instead of 15 s.
 
 **Server**
 ```bash
@@ -66,8 +66,16 @@ py -3.12 -m venv .venv
 .venv\Scripts\activate
 pip install -r requirements-dev.txt
 copy .env.example .env        # then fill in your database password and a JWT secret
+alembic upgrade head          # create the tables
 uvicorn app.main:app --reload # API docs at http://localhost:8000/docs
 pytest
+```
+
+**App**
+```bash
+cd mobile
+npm install
+npx expo start                # open in the development build, or press w for the web
 ```
 
 **Local databases** on PostgreSQL 15, which listens on port **5433** on this machine (PostgreSQL asks for your password):
