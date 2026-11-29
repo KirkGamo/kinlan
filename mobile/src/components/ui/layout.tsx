@@ -1,5 +1,5 @@
 import { useNavigation } from 'expo-router';
-import { useEffect, useRef, type ReactElement, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { ScrollView, StyleSheet, View, type RefreshControlProps, type ScrollViewInstance, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -22,12 +22,17 @@ export function Screen({
   children: ReactNode;
   scroll?: boolean;
   refreshControl?: ReactElement<RefreshControlProps>;
-  /** A floating action button, bottom-right above the tab bar (Overview's Diagnose). */
-  fab?: ReactNode;
+  /**
+   * A floating action button, bottom-right above the tab bar (Overview's Diagnose). As a function
+   * it learns when to collapse: while scrolling down, so its label doesn't sit over what's being
+   * read; scrolling up or reaching the top brings it back (Material's extended FAB).
+   */
+  fab?: ReactNode | ((collapsed: boolean) => ReactNode);
   onReselectAtTop?: () => void;
 }) {
   const ref = useRef<ScrollViewInstance>(null);
   const y = useRef(0);
+  const [collapsed, setCollapsed] = useState(false);
   const atTop = useRef(onReselectAtTop);
   useEffect(() => {
     atTop.current = onReselectAtTop;
@@ -51,7 +56,14 @@ export function Screen({
         <ScrollView
           ref={ref}
           onScroll={(e) => {
-            y.current = e.nativeEvent.contentOffset.y;
+            const next = e.nativeEvent.contentOffset.y;
+            const moved = next - y.current;
+            y.current = next;
+            // A real movement decides; scrolling ends with events at the same offset, which
+            // would otherwise read as "not going down" and expand it again at once.
+            const collapse = next <= COLLAPSE_AFTER ? false : moved > 2 ? true : moved < -2 ? false : collapsed;
+            // Only when it flips, so scrolling doesn't re-render the screen on every event.
+            if (collapse !== collapsed) setCollapsed(collapse);
           }}
           scrollEventThrottle={64}
           contentContainerStyle={styles.content}
@@ -62,10 +74,13 @@ export function Screen({
       ) : (
         <View style={styles.content}>{children}</View>
       )}
-      {fab ? <View style={styles.fab}>{fab}</View> : null}
+      {fab ? <View style={styles.fab}>{typeof fab === 'function' ? fab(collapsed) : fab}</View> : null}
     </View>
   );
 }
+
+/** Scrolled this far down before the floating button collapses. */
+const COLLAPSE_AFTER = 24;
 
 export function Card({ children, style }: { children: ReactNode; style?: ViewStyle }) {
   return <View style={[styles.card, style]}>{children}</View>;
