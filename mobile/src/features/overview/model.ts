@@ -186,7 +186,7 @@ export function verdict(summary: SiteSummary, now: number, lit: Light[] = lights
     const today = summary.deductions.filter((d) => CONNECTION.has(d.factor)).map((d) => d.reason);
     return {
       tone: 'new',
-      chip: 'Working now',
+      chip: `Grade ${summary.grade} today`,
       title: 'Working now',
       text: [`${live} right now.`, ...(today.length ? today : [summary.grade_summary])].filter(Boolean).join(' '),
     };

@@ -158,7 +158,9 @@ function Live({ circle, site, sites }: { circle: Circle; site: Site; sites: Site
         </>
       ) : null}
 
-      <SectionLabel end={stale ? 'devices' : 'devices online'}>Your people</SectionLabel>
+      <SectionLabel end={devices.data?.some((d) => d.owner) ? (stale ? 'devices' : 'devices online') : undefined}>
+        Your people
+      </SectionLabel>
       {devices.data && members.data ? (
         <People members={members.data} devices={devices.data} stale={stale} />
       ) : devices.isError || members.isError ? (
