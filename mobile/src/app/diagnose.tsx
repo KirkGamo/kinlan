@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import Animated, { FadeIn, useReducedMotion } from 'react-native-reanimated';
 
 import { useSites, useSiteSummary } from '@/api/circles';
@@ -14,7 +14,7 @@ import { LightStrip } from '@/features/overview/light-strip';
 import { clock, day, isStale, ms, SLOW_MS, type Light } from '@/features/overview/model';
 import { useNow } from '@/hooks/use-now';
 import { haptics } from '@/haptics';
-import { colors, motion, radius, size, space, strokes, tints } from '@/theme';
+import { motion, radius, size, space, makeStyles, useTheme } from '@/theme';
 import { keys } from '@/api/keys';
 
 /** Plain names for the six checks, from the agent PC up to secure websites (briefs.md section 3). */
@@ -153,6 +153,7 @@ function Verdict({
   /** The site's current internet round-trip time, to answer "is it slow?" after a clean run. */
   rtt: number | null | undefined;
 }) {
+  const styles = useStyles();
   let tone: ChipTone = 'neutral';
   let chip = 'Not run yet';
   let title = 'Find where the network breaks';
@@ -167,7 +168,7 @@ function Verdict({
             {waiting ? 'Waiting for the agent' : 'Running'}
           </Text>
         </View>
-        <Text role="headline" accessibilityRole="header">
+        <Text role="title1" accessibilityRole="header">
           {waiting ? 'Sending it to the agent…' : 'Checking your network…'}
         </Text>
         <Text role="body" color="text2">
@@ -218,7 +219,7 @@ function Verdict({
           </Text>
         ) : null}
       </View>
-      <Text role="headline" accessibilityRole="header">
+      <Text role="title1" accessibilityRole="header">
         {title}
       </Text>
       {text ? (
@@ -231,6 +232,7 @@ function Verdict({
 }
 
 function Ladder({ result, running }: { result: DiagnoseResult | undefined; running: boolean }) {
+  const styles = useStyles();
   const reduce = useReducedMotion();
   const [open, setOpen] = useState<number | null>(null);
   return (
@@ -296,6 +298,8 @@ const WORD: Record<string, string> = {
 
 /** The step's number on the rail, tinted by its state; the rung's text says the state in words. */
 function Badge({ n, state }: { n: number; state: string }) {
+  const styles = useStyles();
+  const { colors, tints } = useTheme();
   const look =
     state === 'pass'
       ? { bg: tints.green, fg: 'green' as const }
@@ -312,6 +316,7 @@ function Badge({ n, state }: { n: number; state: string }) {
 }
 
 function History({ runs }: { runs: Command[] }) {
+  const styles = useStyles();
   if (!runs.length) return null;
   return (
     <>
@@ -375,7 +380,7 @@ function toLights(r: DiagnoseResult): Light[] {
   return [light(1), light(2, 3), light(4), light(5), light(6)];
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles(({ colors, strokes }) => ({
   verdict: { paddingTop: space.s6, gap: space.s2 },
   meta: { flexDirection: 'row', alignItems: 'center', gap: space.s3, flexWrap: 'wrap' },
   ladder: { gap: 0 },
@@ -416,4 +421,4 @@ const styles = StyleSheet.create({
   },
   historyText: { flex: 1, gap: 2 },
   historyChip: { justifyContent: 'center' },
-});
+}));

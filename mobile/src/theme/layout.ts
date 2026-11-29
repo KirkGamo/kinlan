@@ -1,6 +1,7 @@
+import { Platform } from 'react-native';
 import { Easing } from 'react-native-reanimated';
 
-/** Spacing on a 4-dp grid (direction.md). In dp, so it doesn't grow with text size. */
+/** Spacing on a 4-dp grid. In dp, so it doesn't grow with text size. */
 export const space = {
   s1: 4,
   s2: 8,
@@ -9,43 +10,59 @@ export const space = {
   s5: 20,
   s6: 24,
   s8: 32,
-  gutter: 16, // screen side margin (Material compact)
-  card: 20, // inside cards and sheets
+  gutter: 16, // screen side margin (iOS inset grouped)
+  card: 16, // inside cards and sheets
   item: 8, // between rows of one group
-  section: 32, // above a section label; 12 below
+  section: 32, // above a section header; 8 below
 } as const;
 
+/** Corners (iOS): 10 on inset groups, 12 on cards, buttons and sheets. Never pills for buttons. */
 export const radius = {
-  card: 24,
-  row: 20,
-  sheet: 28,
-  tile: 18, // the sheet head's icon tile
-  field: 16, // text fields
-  inner: 14, // panels inside a card or row (Diagnose detail, pairing digits)
-  small: 8, // ping reply cells, skeleton bars
-  pill: 999,
+  card: 12,
+  group: 10, // inset grouped sections
+  row: 10,
+  sheet: 12,
+  button: 12,
+  tile: 7, // the icon tile at the start of a row (iOS Settings)
+  field: 10, // text fields and the search field
+  inner: 8, // panels inside a card or row (Diagnose detail, pairing digits)
+  small: 6, // ping reply cells, skeleton bars
+  segment: 9, // the segmented control's track (its thumb is 7)
+  pill: 999, // chips, badges and round icons only
 } as const;
 
 /** Component sizes used on more than one screen. */
 export const size = {
-  row: 68, // a list row: device, problem, rung, member, action
+  row: 44, // the minimum grouped row (iOS); rows with a subtitle grow to fit
   loading: 120, // a card that only holds a loader
   well: 40, // round icon wells and avatars in rows
+  tileIcon: 29, // the icon tile at the start of a row
+  navBar: 44, // the nav bar under the status bar
+  tabBar: 49, // the tab bar above the home indicator
+  button: 50, // filled and tinted buttons
 } as const;
 
-/** Touch targets: 48 dp minimum (PRODUCT.md, Material). */
-export const touch = { min: 48 } as const;
+/** Touch targets: 44 pt (iOS), raised to Android's 48 dp. */
+export const touch = { min: Platform.OS === 'android' ? 48 : 44 } as const;
 
 /**
- * Motion system (direction.md). Only transform and opacity animate. Reduce Motion turns every
- * movement into a 120 ms fade and stops loops.
+ * Motion system (DESIGN.md "Motion"). Only transform and opacity animate. Springs are critically
+ * damped (no bounce on content); Reduce Motion turns every movement into a short fade and stops
+ * loops. The five lights' ignite is the one signature moment.
  */
 export const motion = {
   press: 120,
   small: 220,
   screen: 350,
   lightStagger: 110,
-  reducedFade: 120,
+  reducedFade: 150,
+  /** Reanimated withSpring configs. */
+  spring: {
+    /** Sheets, bars, segment thumbs: about 0.35 s, no overshoot. */
+    standard: { damping: 20, stiffness: 220, mass: 1, overshootClamping: false },
+    /** Small things that follow a finger: a little quicker. */
+    snappy: { damping: 20, stiffness: 320, mass: 0.8 },
+  },
   easing: {
     decelerate: Easing.bezier(0.05, 0.7, 0.1, 1), // arrivals
     standard: Easing.bezier(0.2, 0, 0, 1), // changes in place

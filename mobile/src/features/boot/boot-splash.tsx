@@ -13,8 +13,8 @@ import Animated, {
 import { scheduleOnRN } from 'react-native-worklets';
 import Svg, { Circle } from 'react-native-svg';
 
-import { decorative, Loader, Perforation, Text, Wordmark } from '@/components/ui';
-import { colors, motion, space } from '@/theme';
+import { decorative, Loader, Text, Wordmark } from '@/components/ui';
+import { motion, space, makeStyles, useTheme } from '@/theme';
 
 const AnimatedCircle = Animated.createAnimatedComponent(Circle);
 
@@ -61,18 +61,17 @@ export function BootSplash({
   onPlayed: () => void;
   onDone: () => void;
 }) {
+  const styles = useStyles();
   const reduce = useReducedMotion();
   const lights = [useSharedValue(0), useSharedValue(0), useSharedValue(0), useSharedValue(0), useSharedValue(0)];
   const pops = [useSharedValue(1), useSharedValue(1), useSharedValue(1), useSharedValue(1), useSharedValue(1)];
   const words = useSharedValue(0);
   const tag = useSharedValue(0);
   const shown = useSharedValue(1);
-  const texture = useSharedValue(0); // the native splash has no texture: fade it in, don't pop it
   const [played, setPlayed] = useState(false);
   const [slow, setSlow] = useState(false);
 
   useEffect(() => {
-    texture.set(withTiming(1, { duration: reduce ? motion.reducedFade : START_MS }));
     if (reduce) {
       lights.forEach((l) => l.set(1));
       words.set(withTiming(1, { duration: motion.reducedFade }));
@@ -121,7 +120,6 @@ export function BootSplash({
   }, [ready, played, reduce, shown, onDone]);
 
   const fade = useAnimatedStyle(() => ({ opacity: shown.get() }));
-  const textureStyle = useAnimatedStyle(() => ({ opacity: texture.get() }));
   const wordsStyle = useAnimatedStyle(() => ({ opacity: words.get(), transform: [{ translateY: (1 - words.get()) * 8 }] }));
   const tagStyle = useAnimatedStyle(() => ({ opacity: tag.get(), transform: [{ translateY: (1 - tag.get()) * 8 }] }));
 
@@ -133,9 +131,6 @@ export function BootSplash({
       accessibilityLabel="KinLAN. Your people, your network."
       accessibilityRole="progressbar"
       onLayout={onShown}>
-      <Animated.View style={[StyleSheet.absoluteFill, textureStyle]} pointerEvents="none">
-        <Perforation from="center" />
-      </Animated.View>
       <View style={styles.mark}>
         <Svg width={MARK_W} height={MARK_H} viewBox="0 16 120 50" {...decorative}>
           {ARC.map(([cx, cy], i) => (
@@ -164,6 +159,7 @@ export function BootSplash({
 
 /** One light: an unlit lamp with its ring, and the yellow light fading in over it with a pop. */
 function Light({ cx, cy, lit, pop }: { cx: number; cy: number; lit: SharedValue<number>; pop: SharedValue<number> }) {
+  const { colors } = useTheme();
   const on = useAnimatedProps(() => ({ r: R * pop.get(), fillOpacity: lit.get() }));
   return (
     <>
@@ -173,10 +169,10 @@ function Light({ cx, cy, lit, pop }: { cx: number; cy: number; lit: SharedValue<
   );
 }
 
-const styles = StyleSheet.create({
-  root: { ...StyleSheet.absoluteFill, backgroundColor: colors.bg, alignItems: 'center', justifyContent: 'center', zIndex: 10 },
+const useStyles = makeStyles(({ colors }) => ({
+  root: { ...StyleSheet.absoluteFill, backgroundColor: colors.systemBackground, alignItems: 'center', justifyContent: 'center', zIndex: 10 },
   // The mark sits at the exact centre, like the native splash image; the words hang below it.
   mark: { width: MARK_W, height: MARK_H },
   below: { position: 'absolute', top: MARK_H + space.s4, left: -120, right: -120, alignItems: 'center', gap: space.s4 },
   loader: { paddingTop: space.s4 },
-});
+}));

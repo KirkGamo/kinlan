@@ -4,7 +4,7 @@ import Svg, { Line, Rect } from 'react-native-svg';
 
 import type { Latency } from '@/api/overview';
 import { Card, described, Loader, Text } from '@/components/ui';
-import { colors, radius, space } from '@/theme';
+import { radius, space, useTheme } from '@/theme';
 
 const H = 72; // bar height at the top of the scale
 
@@ -23,6 +23,7 @@ export function LossBars({
   /** The site's packet-loss alert threshold (Settings → Alerts), in percent. */
   alertPct: number;
 }) {
+  const { colors } = useTheme();
   const [width, setWidth] = useState(0);
   const onLayout = (e: LayoutChangeEvent) => setWidth(Math.round(e.nativeEvent.layout.width));
   const model = useMemo(() => (data && width ? build(data, width, alertPct) : null), [data, width, alertPct]);

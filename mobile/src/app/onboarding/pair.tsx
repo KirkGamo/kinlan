@@ -1,14 +1,14 @@
 import * as Clipboard from 'expo-clipboard';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { View } from 'react-native';
 
 import { usePairingCode, useSite, useSiteSummary } from '@/api/circles';
 import { Button, Card, ErrorCard, FormScreen, Loader, SectionLabel, StatusChip, Text } from '@/components/ui';
 import { useAfter } from '@/components/ui/brand';
 import { haptics } from '@/haptics';
 import { AGENT_PAGE, AGENT_URL } from '@/links';
-import { colors, radius, space } from '@/theme';
+import { radius, space, makeStyles } from '@/theme';
 
 /**
  * Pair the agent (briefs.md section 4): a 6-digit code with a 10-minute countdown and a copy
@@ -51,6 +51,7 @@ export default function PairScreen() {
 
 /** Shown while the site waits for its agent; mounting it asks the server for a fresh code. */
 function Waiting({ siteId, siteName }: { siteId: string; siteName: string }) {
+  const styles = useStyles();
   const pairing = usePairingCode(siteId);
   const { mutate: newCode } = pairing;
   const [now, setNow] = useState(() => Date.now());
@@ -182,6 +183,7 @@ function Waiting({ siteId, siteName }: { siteId: string; siteName: string }) {
 }
 
 function Step({ n, children }: { n: number; children: string }) {
+  const styles = useStyles();
   return (
     <View style={styles.step}>
       <View style={styles.stepNumber}>
@@ -197,11 +199,12 @@ function Step({ n, children }: { n: number; children: string }) {
 }
 
 function Connected({ siteName, devices }: { siteName: string; devices: number | undefined }) {
+  const styles = useStyles();
   return (
     <FormScreen>
       <Card style={styles.connected}>
         <StatusChip tone="ok" label="Connected" />
-        <Text role="headline">{`${siteName} is connected`}</Text>
+        <Text role="title1">{`${siteName} is connected`}</Text>
         <Text role="body" color="text2">
           The agent is measuring the network now. Every device it finds in this first scan is
           your baseline, so none of them raise a “new device” alert.
@@ -233,7 +236,7 @@ function Connected({ siteName, devices }: { siteName: string; devices: number | 
 /** After this long with a live code and no agent, suggest what usually went wrong. */
 const LONG_WAIT_MS = 3 * 60_000;
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles(({ colors }) => ({
   codeError: { alignItems: 'center', gap: space.s3 },
   choice: { gap: space.s2 },
   codeCard: { alignItems: 'stretch', gap: space.s4, paddingVertical: space.s6 },
@@ -264,4 +267,4 @@ const styles = StyleSheet.create({
   stepText: { flex: 1 },
   connected: { gap: space.s3 },
   scanning: { flexDirection: 'row', alignItems: 'center', gap: space.s3 },
-});
+}));

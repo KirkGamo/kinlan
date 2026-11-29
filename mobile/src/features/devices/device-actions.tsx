@@ -1,13 +1,13 @@
 import { useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 
 import type { Device, Member } from '@/api/overview';
 import { useUpdateDevice } from '@/api/devices';
 import { Button, Sheet, StatusChip, Text, TextField } from '@/components/ui';
 import { haptics } from '@/haptics';
-import { colors, radius, size, space } from '@/theme';
+import { radius, size, space, makeStyles } from '@/theme';
 
-import { ICON_PATHS, TYPE_LABEL } from './icons';
+import { DEVICE_ICONS, TYPE_LABEL } from './icons';
 import { chip } from './model';
 
 /**
@@ -41,7 +41,7 @@ export function DeviceActions({
       open={d != null}
       onClose={onClose}
       title={d?.display_name ?? 'Device'}
-      icon={d ? ICON_PATHS[d.device_type] : undefined}
+      icon={d ? DEVICE_ICONS[d.device_type] : undefined}
       meta={
         d && st ? (
           <>
@@ -88,6 +88,7 @@ function Actions({
   onPing: (id: string) => void;
   onOpen: (id: string) => void;
 }) {
+  const styles = useStyles();
   const update = useUpdateDevice(d.id, siteId, members);
   const [renaming, setRenaming] = useState(startRenaming);
   const [name, setName] = useState(d.custom_name ?? '');
@@ -166,6 +167,7 @@ function Actions({
 }
 
 function Action({ title, hint, disabled, onPress }: { title: string; hint: string; disabled?: boolean; onPress: () => void }) {
+  const styles = useStyles();
   return (
     <Pressable
       onPress={onPress}
@@ -183,7 +185,7 @@ function Action({ title, hint, disabled, onPress }: { title: string; hint: strin
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles(({ colors }) => ({
   list: { gap: space.s2 },
   action: {
     minHeight: size.row,
@@ -197,4 +199,4 @@ const styles = StyleSheet.create({
   },
   pressed: { opacity: 0.75 },
   disabled: { opacity: 0.5 },
-});
+}));

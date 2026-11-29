@@ -10,10 +10,13 @@ import * as Notifications from 'expo-notifications';
 import { AndroidImportance } from 'expo-notifications';
 import { Platform } from 'react-native';
 
-import { colors } from '@/theme';
+import { palettes } from '@/theme';
 
 import { api } from './client';
 import { keys } from './keys';
+
+// The notification light isn't themed: Android's LED colour is the same whatever the appearance.
+const colors = palettes.dark;
 
 export const pushSupported = Platform.OS === 'android';
 

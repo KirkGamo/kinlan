@@ -1,11 +1,11 @@
 import { router } from 'expo-router';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable, ScrollView, View } from 'react-native';
 
 import type { Device, Member } from '@/api/overview';
 import { useMe } from '@/api/session';
 import { Card, Text } from '@/components/ui';
 import { Avatar } from '@/features/account/avatar';
-import { colors, radius, size, space } from '@/theme';
+import { radius, size, space, makeStyles } from '@/theme';
 
 /**
  * Your people (brand.md, people-first devices): a row of member tiles, each with how many of their
@@ -21,6 +21,7 @@ export function People({
   devices: Device[];
   stale?: boolean;
 }) {
+  const styles = useStyles();
   const me = useMe();
   const meId = me.data?.id;
   // While the agent is offline, online flags are old: show only how many devices each has.
@@ -65,6 +66,7 @@ function Person({
   shared?: boolean;
   me?: boolean;
 }) {
+  const styles = useStyles();
   return (
     <Pressable
       onPress={() => router.navigate('/devices')}
@@ -92,7 +94,7 @@ function Person({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles(({ colors }) => ({
   list: { gap: space.item },
   // Three tiles fill a phone's width (prototype); more scroll sideways.
   person: {
@@ -116,4 +118,4 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   sharedAvatar: { backgroundColor: colors.raised },
-});
+}));

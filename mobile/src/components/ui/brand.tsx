@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Text as RNText, StyleSheet, View } from 'react-native';
+import { Text as RNText, View } from 'react-native';
 import Animated, {
   useAnimatedStyle,
   useReducedMotion,
@@ -11,7 +11,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import Svg, { Circle } from 'react-native-svg';
 
-import { colors, FONT_FAMILY, motion, space } from '@/theme';
+import { FONT_FAMILY, makeStyles, motion, space, useTheme } from '@/theme';
 import { decorative } from './svg-a11y';
 import { Text } from './text';
 
@@ -25,6 +25,7 @@ const ARC: [number, number][] = [
 ];
 
 export function Mark({ width = 120 }: { width?: number }) {
+  const { colors } = useTheme();
   return (
     <Svg width={width} height={(width * 50) / 120} viewBox="0 16 120 50" {...decorative}>
       {ARC.map(([cx, cy]) => (
@@ -39,6 +40,7 @@ export function Mark({ width = 120 }: { width?: number }) {
  * type role. "LAN" is about half the height of "kin", in yellow, widely tracked.
  */
 export function Wordmark({ size = 44 }: { size?: number }) {
+  const styles = useStyles();
   return (
     <View style={styles.wordmark} accessible accessibilityRole="header" accessibilityLabel="KinLAN">
       <RNText style={[styles.kin, { fontSize: size, lineHeight: size * 1.1, letterSpacing: -size * 0.036 }]}>
@@ -50,6 +52,7 @@ export function Wordmark({ size = 44 }: { size?: number }) {
 }
 
 function Dot({ index, color }: { index: number; color: string }) {
+  const styles = useStyles();
   const reduce = useReducedMotion();
   const lit = useSharedValue(0);
   useEffect(() => {
@@ -99,17 +102,21 @@ export function SlowHint({ active }: { active: boolean }) {
  */
 export function Loader({
   label = 'Loading',
-  color = colors.yellow,
+  color,
   slowHint = false,
 }: {
   label?: string;
   color?: string;
   slowHint?: boolean;
 }) {
+  const styles = useStyles();
+  const { colors } = useTheme();
+  // Yellow dots on a dark ground; amber on light, where yellow would vanish on white.
+  const dot = color ?? colors.tint;
   const dots = (
     <View style={styles.loader} accessibilityRole="progressbar" accessibilityLabel={label}>
       {[0, 1, 2, 3, 4].map((i) => (
-        <Dot key={i} index={i} color={color} />
+        <Dot key={i} index={i} color={dot} />
       ))}
     </View>
   );
@@ -122,12 +129,12 @@ export function Loader({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles(({ colors }) => ({
   wordmark: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'center', gap: space.s1 },
-  kin: { fontFamily: FONT_FAMILY, fontWeight: '800', color: colors.text },
-  lan: { fontFamily: FONT_FAMILY, fontWeight: '800', color: colors.yellow },
+  kin: { fontFamily: FONT_FAMILY, fontWeight: '700', color: colors.text },
+  lan: { fontFamily: FONT_FAMILY, fontWeight: '700', color: colors.tint },
   loader: { flexDirection: 'row', gap: 6, alignItems: 'center', justifyContent: 'center' },
   dot: { width: 8, height: 8, borderRadius: 4 },
   dotStill: { opacity: 0.8 },
   withHint: { alignItems: 'center', gap: space.s3 },
-});
+}));

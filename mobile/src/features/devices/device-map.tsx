@@ -1,14 +1,14 @@
 import { useState } from 'react';
 import { StyleSheet, View, type LayoutChangeEvent } from 'react-native';
-import Svg, { Circle, G, Line, Path, Text as SvgText } from 'react-native-svg';
+import Svg, { Circle, G, Line, Text as SvgText } from 'react-native-svg';
 
 import type { SiteSummary } from '@/api/circles';
 import type { Device, DeviceType } from '@/api/overview';
-import { Card, described, Text } from '@/components/ui';
+import { Card, described, IconGlyph, Text } from '@/components/ui';
 import { ms } from '@/features/overview/model';
-import { colors, FONT_FAMILY } from '@/theme';
+import { FONT_FAMILY, useTheme } from '@/theme';
 
-import { ICON_PATHS } from './icons';
+import { DEVICE_ICONS } from './icons';
 import { matches, type Filter } from './model';
 
 const NODE = 20; // node radius
@@ -51,6 +51,7 @@ export function DeviceMap({
   onMore: () => void;
   stale: boolean;
 }) {
+  const { colors } = useTheme();
   const [width, setWidth] = useState(0);
   const onLayout = (e: LayoutChangeEvent) => setWidth(Math.round(e.nativeEvent.layout.width));
 
@@ -155,7 +156,7 @@ export function DeviceMap({
                 y1={cy}
                 x2={n.x}
                 y2={n.y}
-                stroke={n.device && n.device.id === sel ? colors.yellow : colors.border}
+                stroke={n.device && n.device.id === sel ? colors.tint : colors.border}
                 strokeWidth={n.device && n.device.id === sel ? 2.5 : 1.5}
                 opacity={n.dim || (sel && n.device?.id !== sel) ? 0.35 : 1}
               />
@@ -205,6 +206,7 @@ export function DeviceMap({
 }
 
 function Link({ x1, y1, x2, y2, broken, label }: { x1: number; y1: number; x2: number; y2: number; broken: boolean; label: string }) {
+  const { colors } = useTheme();
   const mx = (x1 + x2) / 2;
   const my = (y1 + y2) / 2;
   return (
@@ -234,15 +236,16 @@ function MapNode({
   selected?: boolean;
   onPress?: () => void;
 }) {
+  const { colors } = useTheme();
   const r = big ? NODE + 6 : small ? NODE - 4 : NODE;
   const icon = big ? 26 : small ? 16 : 20;
   const label = n.label.length > 14 ? `${n.label.slice(0, 13)}…` : n.label;
   return (
     <G opacity={n.dim ? 0.35 : 1} onPress={onPress}>
-      {selected ? <Circle cx={n.x} cy={n.y} r={r + 6} fill="none" stroke={colors.yellow} strokeWidth={3} /> : null}
+      {selected ? <Circle cx={n.x} cy={n.y} r={r + 6} fill="none" stroke={colors.tint} strokeWidth={3} /> : null}
       <Circle cx={n.x} cy={n.y} r={r} fill={colors.raised} stroke={n.ring} strokeWidth={2.5} />
       <G transform={`translate(${n.x - icon / 2} ${n.y - icon / 2}) scale(${icon / 24})`}>
-        <Path d={ICON_PATHS[n.type]} fill={colors.text} />
+        <IconGlyph name={DEVICE_ICONS[n.type]} color={colors.text} weight={1.75} />
       </G>
       {n.badge ? (
         <>

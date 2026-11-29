@@ -1,24 +1,39 @@
 import { useState } from 'react';
-import { Pressable, StyleSheet, TextInput, View, type TextInputProps } from 'react-native';
+import { Pressable, TextInput, View, type TextInputProps } from 'react-native';
 
-import { colors, FONT_FAMILY, radius, space, strokes, touch, type } from '@/theme';
+import { FONT_FAMILY, makeStyles, radius, size, space, touch, type, useTheme } from '@/theme';
 
 import { Loader } from './brand';
+import { Icon, type IconName } from './icons';
 import { Text } from './text';
+
+/**
+ * filled: the one primary action, yellow with a black label. tinted: a tinted fill with tinted
+ * text, for secondary actions. plain: tinted text only. destructive: red text on a faint red fill.
+ * The older names still work: primary → filled, ghost → tinted, danger → destructive.
+ */
+export type ButtonVariant = 'filled' | 'tinted' | 'plain' | 'destructive' | 'primary' | 'ghost' | 'danger';
 
 type ButtonProps = {
   label: string;
   onPress: () => void;
-  /** primary: the yellow action; ghost: neutral; danger: destructive (red label, never filled). */
-  variant?: 'primary' | 'ghost' | 'danger';
+  variant?: ButtonVariant;
+  /** A glyph before the label. */
+  icon?: IconName;
   loading?: boolean;
   disabled?: boolean;
   accessibilityHint?: string;
 };
 
-/** Pill button. Primary is the yellow brand button with black text; ghost is the raised grey. */
-export function Button({ label, onPress, variant = 'primary', loading, disabled, accessibilityHint }: ButtonProps) {
+const ALIAS = { primary: 'filled', ghost: 'tinted', danger: 'destructive' } as const;
+
+/** An iOS button: 50 pt tall, 12-pt corners (not a pill), full width in its column. */
+export function Button({ label, onPress, variant = 'filled', icon, loading, disabled, accessibilityHint }: ButtonProps) {
+  const styles = useStyles();
+  const { colors } = useTheme();
+  const v = variant in ALIAS ? ALIAS[variant as keyof typeof ALIAS] : (variant as 'filled' | 'tinted' | 'plain' | 'destructive');
   const inactive = disabled || loading;
+  const fg = v === 'filled' ? colors.onYellow : v === 'destructive' ? colors.red : colors.tint;
   return (
     <Pressable
       onPress={onPress}
@@ -29,17 +44,19 @@ export function Button({ label, onPress, variant = 'primary', loading, disabled,
       accessibilityState={{ disabled: inactive, busy: loading }}
       style={({ pressed }) => [
         styles.button,
-        variant === 'primary' ? styles.primary : styles.ghost,
-        variant === 'danger' && styles.danger,
+        styles[v],
         pressed && styles.pressed,
         disabled && !loading && styles.disabled,
       ]}>
       {loading ? (
-        <Loader label={`${label}…`} color={variant === 'primary' ? colors.onYellow : colors.yellow} />
+        <Loader label={`${label}…`} color={fg} />
       ) : (
-        <Text role="label" color={variant === 'primary' ? 'onYellow' : variant === 'danger' ? 'red' : 'text'}>
-          {label}
-        </Text>
+        <View style={styles.inner}>
+          {icon ? <Icon name={icon} size={20} color={fg} weight={2} /> : null}
+          <Text role="headline" color={v === 'filled' ? 'onYellow' : v === 'destructive' ? 'red' : 'tint'}>
+            {label}
+          </Text>
+        </View>
       )}
     </Pressable>
   );
@@ -66,11 +83,13 @@ type FieldProps = Pick<
 
 /** A labelled text field with an error line and, for passwords, a Show/Hide toggle. */
 export function TextField({ label, error, hint, secret, ...input }: FieldProps) {
+  const styles = useStyles();
+  const { colors } = useTheme();
   const [focused, setFocused] = useState(false);
   const [hidden, setHidden] = useState(true);
   return (
     <View style={styles.field}>
-      <Text role="labelSmall" color="text2">
+      <Text role="footnote" color="text2">
         {label}
       </Text>
       <View style={[styles.box, focused && styles.boxFocused, error ? styles.boxError : null]}>
@@ -81,8 +100,8 @@ export function TextField({ label, error, hint, secret, ...input }: FieldProps) 
           secureTextEntry={secret && hidden}
           autoCorrect={false}
           placeholderTextColor={colors.text2}
-          selectionColor={colors.yellow}
-          cursorColor={colors.yellow}
+          selectionColor={colors.tint}
+          cursorColor={colors.tint}
           onFocus={() => setFocused(true)}
           onBlur={() => setFocused(false)}
           style={styles.input}
@@ -93,18 +112,18 @@ export function TextField({ label, error, hint, secret, ...input }: FieldProps) 
             accessibilityRole="button"
             accessibilityLabel={hidden ? 'Show password' : 'Hide password'}
             style={styles.toggle}>
-            <Text role="labelSmall" color="yellow">
+            <Text role="subheadline" color="tint">
               {hidden ? 'Show' : 'Hide'}
             </Text>
           </Pressable>
         ) : null}
       </View>
       {error ? (
-        <Text role="bodySmall" color="red" accessibilityRole="alert">
+        <Text role="footnote" color="red" accessibilityRole="alert">
           {error}
         </Text>
       ) : hint ? (
-        <Text role="bodySmall" color="text2">
+        <Text role="footnote" color="text2">
           {hint}
         </Text>
       ) : null}
@@ -112,41 +131,45 @@ export function TextField({ label, error, hint, secret, ...input }: FieldProps) 
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles(({ colors, tints }) => ({
   button: {
-    minHeight: 52,
-    borderRadius: radius.pill,
-    paddingHorizontal: space.s6,
+    minHeight: Math.max(size.button, touch.min),
+    borderRadius: radius.button,
+    borderCurve: 'continuous',
+    paddingHorizontal: space.s5,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  primary: { backgroundColor: colors.yellow },
-  ghost: { backgroundColor: colors.raised },
-  danger: { borderWidth: 1, borderColor: strokes.red },
-  pressed: { transform: [{ scale: 0.97 }] },
-  disabled: { opacity: 0.5 },
-  field: { gap: space.s2 },
+  inner: { flexDirection: 'row', alignItems: 'center', gap: space.s2 },
+  filled: { backgroundColor: colors.yellow },
+  tinted: { backgroundColor: tints.yellow },
+  plain: { backgroundColor: 'transparent' },
+  destructive: { backgroundColor: tints.red },
+  pressed: { opacity: 0.7 },
+  disabled: { opacity: 0.4 },
+  field: { gap: space.s2 - 2 },
   box: {
-    minHeight: touch.min + 4,
+    minHeight: touch.min + 2,
     flexDirection: 'row',
     alignItems: 'center',
+    // A grey fill reads on the grouped ground, on cards and in sheets alike.
     backgroundColor: colors.raised,
     borderRadius: radius.field,
     borderCurve: 'continuous',
     borderWidth: 1.5,
-    borderColor: colors.border,
+    borderColor: 'transparent',
     paddingLeft: space.s4,
   },
-  boxFocused: { borderColor: colors.yellow },
+  boxFocused: { borderColor: colors.tint },
   boxError: { borderColor: colors.red },
   input: {
     flex: 1,
     minHeight: touch.min,
-    color: colors.text,
+    color: colors.label,
     fontFamily: FONT_FAMILY,
     fontSize: type.body.fontSize,
     fontWeight: type.body.fontWeight,
     paddingRight: space.s4,
   },
   toggle: { minHeight: touch.min, minWidth: touch.min, paddingHorizontal: space.s4, justifyContent: 'center' },
-});
+}));

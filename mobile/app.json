@@ -6,8 +6,8 @@
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "kinlan",
-    "userInterfaceStyle": "dark",
-    "backgroundColor": "#0B0B0C",
+    "userInterfaceStyle": "automatic",
+    "backgroundColor": "#000000",
     "android": {
       "package": "io.github.kirkgamo.kinlan",
       "adaptiveIcon": {
@@ -23,17 +23,21 @@
       "favicon": "./assets/images/favicon.png",
       "name": "KinLAN",
       "shortName": "KinLAN",
-      "backgroundColor": "#0B0B0C",
-      "themeColor": "#0B0B0C"
+      "backgroundColor": "#F2F2F7",
+      "themeColor": "#F2F2F7"
     },
     "plugins": [
       "expo-router",
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#0B0B0C",
+          "backgroundColor": "#FFFFFF",
           "image": "./assets/images/splash-icon.png",
-          "imageWidth": 132
+          "imageWidth": 132,
+          "dark": {
+            "backgroundColor": "#000000",
+            "image": "./assets/images/splash-icon.png"
+          }
         }
       ],
       [
@@ -42,23 +46,23 @@
           "android": {
             "fonts": [
               {
-                "fontFamily": "Manrope",
+                "fontFamily": "Inter",
                 "fontDefinitions": [
                   {
-                    "path": "./node_modules/@expo-google-fonts/manrope/500Medium/Manrope_500Medium.ttf",
+                    "path": "./node_modules/@expo-google-fonts/inter/400Regular/Inter_400Regular.ttf",
+                    "weight": 400
+                  },
+                  {
+                    "path": "./node_modules/@expo-google-fonts/inter/500Medium/Inter_500Medium.ttf",
                     "weight": 500
                   },
                   {
-                    "path": "./node_modules/@expo-google-fonts/manrope/600SemiBold/Manrope_600SemiBold.ttf",
+                    "path": "./node_modules/@expo-google-fonts/inter/600SemiBold/Inter_600SemiBold.ttf",
                     "weight": 600
                   },
                   {
-                    "path": "./node_modules/@expo-google-fonts/manrope/700Bold/Manrope_700Bold.ttf",
+                    "path": "./node_modules/@expo-google-fonts/inter/700Bold/Inter_700Bold.ttf",
                     "weight": 700
-                  },
-                  {
-                    "path": "./node_modules/@expo-google-fonts/manrope/800ExtraBold/Manrope_800ExtraBold.ttf",
-                    "weight": 800
                   }
                 ]
               }
@@ -66,10 +70,10 @@
           },
           "ios": {
             "fonts": [
-              "./node_modules/@expo-google-fonts/manrope/500Medium/Manrope_500Medium.ttf",
-              "./node_modules/@expo-google-fonts/manrope/600SemiBold/Manrope_600SemiBold.ttf",
-              "./node_modules/@expo-google-fonts/manrope/700Bold/Manrope_700Bold.ttf",
-              "./node_modules/@expo-google-fonts/manrope/800ExtraBold/Manrope_800ExtraBold.ttf"
+              "./node_modules/@expo-google-fonts/inter/400Regular/Inter_400Regular.ttf",
+              "./node_modules/@expo-google-fonts/inter/500Medium/Inter_500Medium.ttf",
+              "./node_modules/@expo-google-fonts/inter/600SemiBold/Inter_600SemiBold.ttf",
+              "./node_modules/@expo-google-fonts/inter/700Bold/Inter_700Bold.ttf"
             ]
           }
         }

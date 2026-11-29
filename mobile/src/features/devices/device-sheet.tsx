@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
-import Svg, { Path } from 'react-native-svg';
 
 import {
   PING_COUNT,
@@ -13,12 +12,12 @@ import {
   type PingTest,
 } from '@/api/devices';
 import type { DeviceType, Member } from '@/api/overview';
-import { Button, Chips, decorative, Facts, Loader, Sheet, StatusChip, Text, TextField } from '@/components/ui';
+import { Button, Chips, Facts, Icon, Loader, Sheet, StatusChip, Text, TextField } from '@/components/ui';
 import { day, ms } from '@/features/overview/model';
 import { haptics } from '@/haptics';
-import { colors, radius, size, space, touch } from '@/theme';
+import { radius, size, space, touch, makeStyles, useTheme } from '@/theme';
 
-import { ICON_PATHS, TYPE_LABEL } from './icons';
+import { DEVICE_ICONS, TYPE_LABEL } from './icons';
 import { chip, isPrivateAddress, presence } from './model';
 import { PortCheck, portAdvice } from './port-check';
 
@@ -49,6 +48,7 @@ export function DeviceSheet({
   startPing?: boolean;
   onClose: () => void;
 }) {
+  const styles = useStyles();
   const device = useDevice(deviceId, siteId);
   const d = device.data;
   const st = d ? chip(d, stale) : null;
@@ -59,7 +59,7 @@ export function DeviceSheet({
       open={deviceId != null}
       onClose={onClose}
       title={d?.display_name ?? 'Device'}
-      icon={d ? ICON_PATHS[d.device_type] : undefined}
+      icon={d ? DEVICE_ICONS[d.device_type] : undefined}
       meta={
         d && st ? (
           <>
@@ -106,6 +106,7 @@ function Body({
   /** Drawn from the list row while the detail loads: ports and the last ping test come later. */
   partial: boolean;
 }) {
+  const styles = useStyles();
   const update = useUpdateDevice(d.id, siteId, members);
   const ping = usePing(d, siteId);
   const { run: runPing } = ping;
@@ -311,6 +312,8 @@ function Fold({
   onToggle: () => void;
   children: ReactNode;
 }) {
+  const styles = useStyles();
+  const { colors } = useTheme();
   return (
     <View style={styles.fold}>
       <Pressable
@@ -325,9 +328,7 @@ function Fold({
           </Text>
           <Text role="bodySmall">{value}</Text>
         </View>
-        <Svg width={22} height={22} viewBox="0 0 24 24" {...decorative} style={open ? styles.flip : undefined}>
-          <Path d="M7 10l5 5 5-5z" fill={colors.text2} />
-        </Svg>
+        <Icon name="chevronDown" size={18} color={colors.text2} weight={2.25} style={open ? styles.flip : undefined} />
       </Pressable>
       {open ? <View style={styles.foldBody}>{children}</View> : null}
     </View>
@@ -357,6 +358,7 @@ function usePing(d: DeviceDetail, siteId: string) {
 
 /** The result card: five reply cells, a plain verdict and the numbers; hidden until there is one. */
 function PingResult({ d, ping }: { d: DeviceDetail; ping: ReturnType<typeof usePing> }) {
+  const styles = useStyles();
   const { running, status, shown, result, error } = ping;
   if (!running && !shown && status !== 'expired' && status !== 'failed' && !error) return null;
   return (
@@ -390,6 +392,7 @@ function PingResult({ d, ping }: { d: DeviceDetail; ping: ReturnType<typeof useP
 
 /** Five reply cells: green for a reply, red for a lost echo, unlit while waiting. */
 function Cells({ sent, received, running }: { sent: number; received: number | undefined; running: boolean }) {
+  const styles = useStyles();
   return (
     <View style={styles.cells} accessible accessibilityLabel={running ? 'Ping running' : received != null ? `${received} of ${sent} replies` : 'No result yet'}>
       {Array.from({ length: sent }, (_, i) => {
@@ -412,6 +415,7 @@ function verdict(name: string, t: Partial<PingTest>): string {
  * one line each with when, how many replies came back, the average and the loss.
  */
 function PingHistory({ deviceId, running }: { deviceId: string; running: boolean }) {
+  const styles = useStyles();
   const tests = usePingTests(deviceId);
   const { refetch } = tests;
   // A finished test becomes history: refresh once the running one is done.
@@ -448,7 +452,7 @@ function PingHistory({ deviceId, running }: { deviceId: string; running: boolean
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles(({ colors }) => ({
   history: { gap: space.s2 },
   historyRow: { flexDirection: 'row', justifyContent: 'space-between', gap: space.s3 },
   center: { minHeight: size.loading, alignItems: 'center', justifyContent: 'center' },
@@ -468,4 +472,4 @@ const styles = StyleSheet.create({
   foldText: { flex: 1, gap: 2 },
   foldBody: { gap: space.s3, paddingBottom: space.s2 },
   flip: { transform: [{ rotate: '180deg' }] },
-});
+}));

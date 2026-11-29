@@ -1,11 +1,12 @@
 import type { ReactNode } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet } from 'react-native';
+import { KeyboardAvoidingView, Platform, ScrollView } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { colors, space } from '@/theme';
+import { makeStyles, space } from '@/theme';
 
 /** A form screen: scrolls, keeps the focused field above the keyboard, and centres on wide web. */
 export function FormScreen({ children }: { children: ReactNode }) {
+  const styles = useStyles();
   return (
     <SafeAreaView edges={['bottom']} style={styles.root}>
       <KeyboardAvoidingView style={styles.root} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -20,7 +21,7 @@ export function FormScreen({ children }: { children: ReactNode }) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles(({ colors }) => ({
   root: { flex: 1, backgroundColor: colors.bg },
   content: {
     flexGrow: 1,
@@ -31,4 +32,4 @@ const styles = StyleSheet.create({
     paddingVertical: space.s6,
     gap: space.s5,
   },
-});
+}));

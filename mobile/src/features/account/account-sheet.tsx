@@ -1,12 +1,12 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 
 import type { Role } from '@/api/circles';
 import { selectCircle, useCurrentCircle } from '@/api/selection';
 import { useMe, useSession } from '@/api/session';
 import { Button, Sheet, Text } from '@/components/ui';
-import { colors, radius, space } from '@/theme';
+import { radius, space, makeStyles } from '@/theme';
 
 import { Avatar } from './avatar';
 
@@ -18,6 +18,7 @@ export const ROLE_WORD: Record<Role, string> = { owner: 'Owner', admin: 'Admin',
  * Switching a Circle returns to Overview.
  */
 export function AccountButton() {
+  const styles = useStyles();
   const me = useMe();
   const { circles, circle } = useCurrentCircle();
   const { signOut } = useSession();
@@ -105,7 +106,7 @@ export function AccountButton() {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles(({ colors }) => ({
   pressed: { opacity: 0.75 },
   list: { gap: space.item },
   row: {
@@ -120,6 +121,6 @@ const styles = StyleSheet.create({
     borderWidth: 2,
     borderColor: 'transparent',
   },
-  current: { borderColor: colors.yellow },
+  current: { borderColor: colors.tint },
   rowText: { flex: 1, gap: 2 },
-});
+}));

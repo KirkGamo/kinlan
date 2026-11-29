@@ -1,54 +1,48 @@
-import { StyleSheet, View } from 'react-native';
-import Svg, { Path } from 'react-native-svg';
-import { decorative } from './svg-a11y';
+import { View } from 'react-native';
 
-import { colors, radius, space, tints } from '@/theme';
+import { makeStyles, radius, space, useTheme, type ColorToken } from '@/theme';
 
+import { Icon, type IconName } from './icons';
 import { Text } from './text';
 
 /**
- * Status is never colour alone (PRODUCT.md): every chip has a drawn icon and a word.
- * Icons: check (healthy), dot (new or waiting), triangle (down), dash (offline or unknown).
+ * Status is never colour alone (PRODUCT.md): every chip has a glyph and a word on a tinted fill.
+ * Glyphs: checkmark (healthy), dot (new or waiting), warning triangle (down), minus (offline,
+ * stale or unknown). Stale data is `neutral`, never `ok`: the caller decides, never green by default.
  */
-const ICONS = {
-  check: 'M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z',
-  dot: 'M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10z',
-  triangle: 'M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z',
-  dash: 'M19 13H5v-2h14v2z',
-} as const;
-
 export type ChipTone = 'ok' | 'new' | 'down' | 'neutral';
 
-const TONE = {
-  ok: { fg: colors.green, bg: tints.green, icon: ICONS.check },
-  new: { fg: colors.orange, bg: tints.orange, icon: ICONS.dot },
-  down: { fg: colors.red, bg: tints.red, icon: ICONS.triangle },
-  neutral: { fg: colors.text2, bg: colors.raised, icon: ICONS.dash },
-} as const;
+const TONE: Record<ChipTone, { color: 'green' | 'orange' | 'red' | 'text2'; tint: 'green' | 'orange' | 'red' | 'neutral'; icon: IconName }> = {
+  ok: { color: 'green', tint: 'green', icon: 'checkmark' },
+  new: { color: 'orange', tint: 'orange', icon: 'dot' },
+  down: { color: 'red', tint: 'red', icon: 'warning' },
+  neutral: { color: 'text2', tint: 'neutral', icon: 'minus' },
+};
 
 export function StatusChip({ tone, label }: { tone: ChipTone; label: string }) {
+  const styles = useStyles();
+  const { colors, tints } = useTheme();
   const t = TONE[tone];
+  const fg = colors[t.color satisfies ColorToken];
   return (
-    <View style={[styles.chip, { backgroundColor: t.bg }]} accessible accessibilityLabel={label}>
-      <Svg width={14} height={14} viewBox="0 0 24 24" {...decorative}>
-        <Path d={t.icon} fill={t.fg} />
-      </Svg>
-      <Text role="labelSmall" color={tone === 'ok' ? 'green' : tone === 'new' ? 'orange' : tone === 'down' ? 'red' : 'text2'}>
+    <View style={[styles.chip, { backgroundColor: tints[t.tint] }]} accessible accessibilityLabel={label}>
+      <Icon name={t.icon} size={13} color={fg} weight={2.6} />
+      <Text role="labelSmall" color={t.color}>
         {label}
       </Text>
     </View>
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles(() => ({
   chip: {
     flexDirection: 'row',
     alignItems: 'center',
     alignSelf: 'flex-start',
     gap: space.s1,
-    minHeight: 26,
-    paddingLeft: space.s2,
-    paddingRight: 10,
+    minHeight: 24,
+    paddingLeft: space.s2 - 1,
+    paddingRight: space.s2 + 2,
     borderRadius: radius.pill,
   },
-});
+}));
