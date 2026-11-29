@@ -45,7 +45,13 @@ from app.models import (
     Site,
     SiteStatus,
 )
-from app.ratelimit import INGEST_LIMIT, limiter
+from app.ratelimit import (
+    INGEST_LIMIT,
+    count_pairing_failure,
+    ip_key,
+    limiter,
+    pairing_failures_left,
+)
 from app.schemas import ErrorOut
 from app.security import keyed_hash, sha256_hex
 
@@ -64,11 +70,19 @@ router = APIRouter(
 # ---------------------------------------------------------------- pairing
 
 
-@router.post("/pair", response_model=PairOut, responses={404: {"model": ErrorOut}})
-@limiter.limit("10/minute")
+@router.post(
+    "/pair", response_model=PairOut, responses={404: {"model": ErrorOut}, 429: {"model": ErrorOut}}
+)
+@limiter.limit("10/minute", key_func=ip_key)
 def pair(request: Request, body: PairIn, db: DB) -> PairOut:
     """Swap a 6-digit pairing code for this agent's token. Re-pairing a site replaces its agent."""
     check_version(body.agent_version)
+    if not pairing_failures_left():
+        raise ApiError(
+            429,
+            "pairing_busy",
+            "Too many wrong pairing codes were tried just now. Wait a minute and try again.",
+        )
     now = datetime.now(UTC)
     code = db.scalar(
         select(PairingCode)
@@ -80,6 +94,7 @@ def pair(request: Request, body: PairIn, db: DB) -> PairOut:
         .with_for_update()
     )
     if code is None:
+        count_pairing_failure()
         raise ApiError(
             404,
             "pairing_code_invalid",
