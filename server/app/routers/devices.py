@@ -89,6 +89,7 @@ def _out(d: Device, owner: User | None, risky: int, agents: set[str] = frozenset
         "ip": str(d.ip) if d.ip is not None else None,
         "device_type": d.device_type,
         "owner": DeviceOwner(user_id=owner.id, display_name=owner.display_name) if owner else None,
+        "owner_set": d.owner_set or owner is not None,
         "trusted": d.trusted,
         "baseline": d.baseline,
         "needs_review": not d.baseline and not d.trusted,
@@ -189,6 +190,7 @@ def update_device(
                     400, "owner_not_member", "A device can only belong to someone in this Circle."
                 )
         device.owner_user_id = body.owner_user_id
+        device.owner_set = True
     if "trusted" in sent and body.trusted is not None:
         device.trusted = body.trusted
         if body.trusted:  # the person reviewed it: its "someone new joined" alert is done
