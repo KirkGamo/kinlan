@@ -6,7 +6,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { createContext, use, useEffect, useState, type ReactNode } from 'react';
 
-import { api, loadSession, onSessionChange, setSession, toSession } from './client';
+import { api, endSession, loadSession, onSessionChange, setSession, toSession } from './client';
 import { unregisterPush } from './push';
 import { queryClient } from './query-client';
 import { keys } from './keys';
@@ -42,17 +42,17 @@ async function signUp(displayName: string, email: string, password: string) {
 }
 
 async function signOut() {
-  const current = await loadSession();
-  if (current) {
-    await unregisterPush(); // while still signed in, so the API knows whose token it is
+  if (await loadSession()) await unregisterPush(); // while still signed in, so the API knows whose token it is
+  // Waits out a refresh in flight, so the token revoked is the latest and nothing signs back in.
+  const last = await endSession();
+  if (last) {
     // Best effort: even offline, the device forgets the session.
     await api('/auth/logout', {
       method: 'POST',
-      body: { refresh_token: current.refreshToken },
+      body: { refresh_token: last.refreshToken },
       auth: false,
     }).catch(() => undefined);
   }
-  await setSession(null);
   queryClient.clear();
 }
 

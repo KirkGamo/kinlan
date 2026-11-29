@@ -7,7 +7,7 @@
  *   once (shared by every request waiting at that moment) and retries; if that fails the
  *   session ends and listeners are told, so the app can return to sign-in.
  */
-import { readSession, writeSession } from './session-storage';
+import { readSession, watchSession, writeSession } from './session-storage';
 
 export const API_URL = (process.env.EXPO_PUBLIC_API_URL ?? 'https://kinlan-api.onrender.com').replace(/\/$/, '');
 const BASE = `${API_URL}/api/v1`;
@@ -31,22 +31,57 @@ export class ApiError extends Error {
 
 let session: Session | null = null;
 let loaded = false;
+/** Bumped on every sign-out, so a refresh that started before it never restores a session. */
+let generation = 0;
 const listeners = new Set<(signedIn: boolean) => void>();
+
+function parse(raw: string | null): Session | null {
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as Session;
+  } catch {
+    return null;
+  }
+}
 
 export async function loadSession(): Promise<Session | null> {
   if (!loaded) {
-    const raw = await readSession();
-    session = raw ? (JSON.parse(raw) as Session) : null;
+    session = parse(await readSession());
     loaded = true;
   }
   return session;
 }
 
 export async function setSession(next: Session | null): Promise<void> {
+  if (!next) generation++;
   session = next;
   loaded = true;
   await writeSession(next ? JSON.stringify(next) : null);
   listeners.forEach((listener) => listener(next !== null));
+}
+
+// Web: another tab rotated the pair, signed in or signed out (a no-op on Android and iOS).
+watchSession((raw) => {
+  const next = parse(raw);
+  const was = session !== null;
+  if (!next) generation++;
+  session = next;
+  loaded = true;
+  if (was !== (next !== null)) listeners.forEach((listener) => listener(next !== null));
+});
+
+/**
+ * Ends the session here and hands back the pair to revoke. A refresh in flight lands first, so
+ * the refresh token revoked is the latest one, not one the server already rotated away.
+ */
+export async function endSession(): Promise<Session | null> {
+  await loadSession();
+  while (refreshing) await refreshing;
+  const last = session;
+  // No await between the check above and this, so no refresh can slip in and restore it
+  // (setSession bumps `generation` before its first await).
+  await setSession(null);
+  return last;
 }
 
 export function onSessionChange(listener: (signedIn: boolean) => void): () => void {
@@ -101,15 +136,27 @@ let refreshing: Promise<boolean> | null = null;
 /** Swap the refresh token for a new pair; one refresh at a time for all waiting requests. */
 function refresh(): Promise<boolean> {
   refreshing ??= (async () => {
+    const started = generation;
     const current = session;
     if (!current) return false;
+    // Web: another tab may have rotated the pair already. Sending ours would look like a reused
+    // token and the server would revoke every session, so use the stored pair instead.
+    const stored = parse(await readSession());
+    if (started !== generation) return false; // signed out meanwhile
+    if (stored && stored.refreshToken !== current.refreshToken) {
+      session = stored;
+      return true;
+    }
     const response = await send('/auth/refresh', {
       method: 'POST',
       body: { refresh_token: current.refreshToken },
       auth: false,
     }).catch(() => null);
+    if (started !== generation) return false; // signed out while waiting: stay signed out
     if (response?.ok) {
-      await setSession(toSession((await response.json()) as TokenPair));
+      const pair = (await response.json()) as TokenPair;
+      if (started !== generation) return false;
+      await setSession(toSession(pair));
       return true;
     }
     if (response && response.status === 401) await setSession(null); // expired or reused: sign out
