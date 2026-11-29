@@ -9,7 +9,7 @@ npm install
 npx expo start
 ```
 
-Press `w` for the web build. Expo Go can't load the embedded Manrope font or the native tabs exactly as built; on a phone, use the development build below. Telemetry: set `EXPO_NO_TELEMETRY=1`.
+Press `w` for the web build. Expo Go can't load the embedded Inter font exactly as built; on a phone, use the development build below. Telemetry: set `EXPO_NO_TELEMETRY=1`.
 
 The app talks to the live API by default. To use a local server instead:
 

@@ -1,6 +1,6 @@
 import { Text as RNText, type TextProps as RNTextProps } from 'react-native';
 
-import { colors, FONT_FAMILY, type, type ColorToken, type TypeRole } from '@/theme';
+import { FONT_FAMILY, type, useTheme, type ColorToken, type TypeRole } from '@/theme';
 
 export type TextProps = Pick<
   RNTextProps,
@@ -12,13 +12,14 @@ export type TextProps = Pick<
   | 'selectable'
   | 'testID'
 > & {
-  /** A type role from the theme; never a raw font size. */
+  /** A type role from the theme (iOS text styles, or an older name); never a raw font size. */
   role?: TypeRole;
+  /** A colour token. `yellow` text is drawn in `tint` (amber in light), since yellow fails as text on white. */
   color?: ColorToken;
   align?: 'left' | 'center' | 'right';
-  /** Tabular figures, so changing numbers don't shift (briefs.md: numbers are tabular). */
+  /** Tabular figures, so changing numbers don't shift. */
   tabular?: boolean;
-  /** 700 weight within the role's size: values in sheet facts (prototype). */
+  /** Semibold within the role's size: values in facts. */
   strong?: boolean;
   /** Give up width in a row, so `numberOfLines` can end a long name in an ellipsis. */
   shrink?: boolean;
@@ -27,18 +28,19 @@ export type TextProps = Pick<
 };
 
 const TABULAR = { fontVariant: ['tabular-nums' as const] };
-const STRONG = { fontWeight: '700' as const };
+const STRONG = { fontWeight: '600' as const };
 const SHRINK = { flexShrink: 1 };
 
-/** All text in the app goes through this, so every string uses a theme role and Manrope. */
+/** All text in the app goes through this, so every string uses a theme role and Inter. */
 export function Text({ role = 'body', color = 'text', align, tabular, strong, shrink, fit, ...props }: TextProps) {
+  const { colors } = useTheme();
   return (
     <RNText
       {...props}
       adjustsFontSizeToFit={fit}
       minimumFontScale={fit ? 0.8 : undefined}
       style={[
-        { fontFamily: FONT_FAMILY, color: colors[color], textAlign: align },
+        { fontFamily: FONT_FAMILY, color: colors[color === 'yellow' ? 'tint' : color], textAlign: align },
         type[role],
         tabular && TABULAR,
         strong && STRONG,
