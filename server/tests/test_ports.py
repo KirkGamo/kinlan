@@ -53,7 +53,7 @@ def test_a_closed_port_resolves_its_finding_and_alert(client, agent):
     ingest(client, agent, port_checks=[check(macs, (PC[0], 445, "smb"))])
     assert open_findings() == {(445, "smb")}
     [alert] = risky_alerts()
-    assert alert.title == "SMB is open on DESKTOP-01"
+    assert alert.title == "File sharing (SMB) is open on DESKTOP-01"
 
     ingest(client, agent, port_checks=[check(macs)])  # turned off on the PC
     assert open_findings() == set()
@@ -105,7 +105,7 @@ def test_a_device_check_round_trip(client, ana, agent, home):
     assert r.status_code == 200 and r.json()["status"] == "done"
     detail = client.get(f"{API}/devices/{pc}", headers=ana.h).json()
     assert [p["port"] for p in detail["risky_ports"]] == [445]  # stored at once, not next upload
-    assert [a.title for a in risky_alerts()] == ["SMB is open on DESKTOP-01"]
+    assert [a.title for a in risky_alerts()] == ["File sharing (SMB) is open on DESKTOP-01"]
 
 
 def test_a_whole_site_check_targets_every_device_with_an_address(client, ana, agent, home):

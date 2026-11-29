@@ -8,9 +8,9 @@ always agree. Every deduction carries a plain-language reason for the app's
 | Factor (last 24 h)                         | Deduction                                  |
 |--------------------------------------------|--------------------------------------------|
 | Internet average latency                   | over 100 ms: 10; over 200 ms: 20           |
-| Packet loss                                | 5 per 1 % (proportional), at most 30       |
+| Lost pings                                 | 5 per 1 % (proportional), at most 30       |
 | Outages                                    | 5 each, at most 15                         |
-| Untrusted devices first seen after baseline| 5 each, at most 15                         |
+| Untrusted devices joined after first scan  | 5 each, at most 15                         |
 | Risky open ports                           | 10 each, at most 20                        |
 """
 
@@ -81,16 +81,16 @@ def compute(inputs: HealthInputs) -> HealthScore:
     if ms is not None and ms > 100:
         points = 20 if ms > 200 else 10
         deductions.append(Deduction(
-            "latency", points, "The internet connection is slow to respond.",
-            f"Average internet latency {ms:.0f} ms (over {200 if ms > 200 else 100} ms)."))
+            "latency", points, "The internet is slow to respond: restart the router.",
+            f"Average internet reply time {ms:.0f} ms (over {200 if ms > 200 else 100} ms)."))
 
     loss = inputs.loss_pct
     if loss is not None and loss > 0:
         points = min(30, round(loss * 5))
         if points:
             deductions.append(Deduction(
-                "loss", points, "Some data is getting lost on the way to the internet.",
-                f"Packet loss {loss:.1f}% (5 points per 1%, at most 30)."))
+                "loss", points, "Some pings to the internet were lost: restart the router.",
+                f"Lost pings {loss:.1f}% (5 points per 1%, at most 30)."))
 
     if inputs.outages:
         deductions.append(Deduction(
@@ -102,8 +102,8 @@ def compute(inputs: HealthInputs) -> HealthScore:
         n = inputs.new_untrusted_devices
         deductions.append(Deduction(
             "devices", min(15, 5 * n),
-            f"{_plural(n, 'new device')} joined that nobody has marked as trusted.",
-            f"{_plural(n, 'untrusted device')} first seen after the baseline scan "
+            f"{_plural(n, 'new device')} not reviewed: review them in Devices.",
+            f"{_plural(n, 'untrusted device')} that joined after the first scan "
             "(5 points each, at most 15)."))
 
     if inputs.risky_ports:
@@ -111,9 +111,10 @@ def compute(inputs: HealthInputs) -> HealthScore:
         deductions.append(Deduction(
             "ports", min(20, 10 * n),
             f"{_plural(n, 'device')} on the network "
-            f"{'has' if n == 1 else 'have'} a risky service open.",
-            f"{_plural(n, 'risky open port')} such as Telnet, FTP, SMB, RDP or VNC "
-            "(10 points each, at most 20)."))
+            f"{'has' if n == 1 else 'have'} a risky service on: turn it off in Devices.",
+            f"{_plural(n, 'risky open port')}, such as remote desktop (RDP), file sharing (SMB), "
+            "old unencrypted login (Telnet), file transfer (FTP) or screen sharing (VNC); "
+            "10 points each, at most 20."))
 
     deductions.sort(key=lambda d: d.points, reverse=True)
     score = max(0, 100 - sum(d.points for d in deductions))

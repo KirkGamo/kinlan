@@ -46,6 +46,14 @@ WINDOW = timedelta(minutes=5)
 MIN_SAMPLES = 6  # one minute of 10-second pings, so one lost ping can't raise an alert
 RISKY_CRITICAL = {21, 23}  # FTP and Telnet send passwords unencrypted
 CAUSE_WORDS = {"isp": "internet provider outage", "lan": "problem inside the network"}
+# Risky services in plain words: a short name for the title, a fuller one for the body.
+SERVICE_WORDS = {
+    21: ("File transfer (FTP)", "file transfer (FTP), which sends passwords unencrypted"),
+    23: ("Telnet login", "old unencrypted login (Telnet)"),
+    445: ("File sharing (SMB)", "file sharing (SMB)"),
+    3389: ("Remote desktop (RDP)", "remote desktop (RDP)"),
+    5900: ("Screen sharing (VNC)", "screen sharing (VNC)"),
+}
 
 
 def notify(alert: Alert) -> None:
@@ -151,7 +159,7 @@ def new_devices(db: Session, site: Site, devices: list[Device], now: datetime) -
             "new_device",
             "warning",
             f"Someone new joined: {name}",
-            f"{detail}. Whose is it? Mark it as trusted if you know it.",
+            f"{detail}. Whose is it? Mark it as trusted in Devices if you know it.",
             subject_ref=str(device.id),
             now=now,
         )
@@ -161,14 +169,15 @@ def risky_ports(
     db: Session, site: Site, found: list[tuple[Device, int, str]], now: datetime
 ) -> None:
     for device, port, service in found:
+        short, plain = SERVICE_WORDS.get(port, (service.upper(), service.upper()))
         raise_alert(
             db,
             site,
             "risky_port",
             "critical" if port in RISKY_CRITICAL else "warning",
-            f"{service.upper()} is open on {device_name(device)}",
-            f"Port {port} ({service}) answered on {device.ip or device.mac}. "
-            "Turn this service off on the device unless you need it.",
+            f"{short} is open on {device_name(device)}",
+            f"{device_name(device)} ({device.ip or device.mac}) has {plain} turned on "
+            f"(port {port}). Turn it off on that device if nobody needs it.",
             subject_ref=f"{device.id}:{port}",
             now=now,
         )
@@ -192,8 +201,8 @@ def went_unreachable(db: Session, site: Site, now: datetime) -> None:
         "unreachable",
         "critical",
         f"{site.name} is unreachable",
-        f"The agent hasn't reported since {site_clock(since, site)}. "
-        "Possible internet or power outage.",
+        f"The agent PC hasn't reported since {site_clock(since, site)}, so the internet or "
+        "power may be out. Check that the agent PC is on and the router has power.",
         now=now,
     )
 
@@ -224,7 +233,7 @@ def came_back(
         body = f"The internet was down from {site_clock(measured.started_at, site)} ({cause})."
         ref = f"outage:{measured.started_at.isoformat()}"
     else:
-        title, body, ref = f"{site.name} is back online", "The agent is reporting again.", None
+        title, body, ref = f"{site.name} is back online", "The agent PC is reporting again.", None
     raise_alert(db, site, "back_online", "info", title, body, subject_ref=ref, now=now)
 
 
@@ -252,8 +261,9 @@ def thresholds(db: Session, site: Site, now: datetime) -> None:
             "high_latency",
             "warning",
             "The internet is slow to respond",
-            f"Average {avg_ms:.0f} ms over the last 5 minutes (alert above "
-            f"{settings.latency_ms:.0f} ms).",
+            f"Average {avg_ms:.0f} ms over 5 minutes (normal is under "
+            f"{settings.latency_ms:.0f}). Video calls may stutter. Run Diagnose to see where, "
+            "or tell your provider if it lasts.",
             now=now,
         )
     elif avg_ms is not None:
@@ -264,9 +274,10 @@ def thresholds(db: Session, site: Site, now: datetime) -> None:
             site,
             "packet_loss",
             "warning",
-            "Data is getting lost on the way to the internet",
-            f"{loss:.0f}% of pings got no reply in the last 5 minutes (alert above "
-            f"{settings.loss_pct:.0f}%).",
+            "The internet is dropping replies",
+            f"{loss:.0f}% of pings lost over 5 minutes (normal is under "
+            f"{settings.loss_pct:.0f}%). Calls may cut out. Restart the router; if it "
+            "continues, call your provider.",
             now=now,
         )
     else:

@@ -71,9 +71,11 @@ def test_risky_ports_alert_once_and_telnet_is_critical(client, agent, home):
     ingest(client, agent, port_findings=[telnet, rdp])
     found = {a.title: a.severity for a in open_alerts(home["id"])}
     assert found == {
-        "TELNET is open on China Mobile IOT": "critical",
-        "RDP is open on DESKTOP-01": "warning",
+        "Telnet login is open on China Mobile IOT": "critical",
+        "Remote desktop (RDP) is open on DESKTOP-01": "warning",
     }
+    rdp_alert = next(a for a in open_alerts(home["id"]) if a.subject_ref.endswith(":3389"))
+    assert "remote desktop (RDP)" in rdp_alert.body and "if nobody needs it" in rdp_alert.body
 
 
 # ---------------------------------------------------------------- unreachable and back online
@@ -92,7 +94,8 @@ def test_a_silent_site_goes_unreachable_then_comes_back(client, agent, home):
         assert server_outage.ended_at is None
     [alert] = open_alerts(home["id"])
     assert alert.type == "unreachable" and alert.severity == "critical"
-    assert alert.title == "Home is unreachable" and "power outage" in alert.body
+    assert alert.title == "Home is unreachable"
+    assert "Check that the agent PC is on and the router has power." in alert.body
 
     ingest(client, agent, samples=[sample(0)])
     [back] = open_alerts(home["id"])
@@ -163,7 +166,12 @@ def test_slow_and_lossy_internet_alerts_and_resolves(client, home):
         db.flush()
         alerts.thresholds(db, site, now)
         db.commit()
-        assert {a.type for a in open_alerts(site.id)} == {"high_latency", "packet_loss"}
+        found = {a.type: a.body for a in open_alerts(site.id)}
+        assert set(found) == {"high_latency", "packet_loss"}
+        assert found["high_latency"].startswith("Average 300 ms over 5 minutes (normal is under")
+        assert "Run Diagnose" in found["high_latency"]
+        assert found["packet_loss"].startswith("40% of pings lost over 5 minutes")
+        assert "Restart the router" in found["packet_loss"]
         later = now + timedelta(minutes=10)
         _samples(db, site.id, later, [20.0] * 10)
         db.flush()
