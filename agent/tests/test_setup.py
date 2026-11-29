@@ -158,3 +158,18 @@ def test_the_exe_hint_is_used_when_not_paired(frozen, home):
     assert pairing.status(say=said.append) == 1
     assert said == [f'Not paired. Run: & "{home / installer.EXE_NAME}" pair (open PowerShell '
                     "as administrator)"]
+
+
+def test_needs_update_sees_a_same_size_exe_replaced_within_one_second(tmp_path):
+    import os
+
+    installed = tmp_path / installer.EXE_NAME
+    download = tmp_path / "Downloads" / installer.EXE_NAME
+    download.parent.mkdir()
+    download.write_bytes(b"agent 1.3.1")
+    installed.write_bytes(b"agent 1.3.0")
+    os.utime(installed, (1_000_000, 1_000_000))
+    assert installer.needs_update(tmp_path, download)
+    installed.write_bytes(b"agent 1.3.1")
+    os.utime(installed, (1_000_000, 1_000_000))  # same size and time as before
+    assert not installer.needs_update(tmp_path, download)
