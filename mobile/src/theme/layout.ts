@@ -38,7 +38,9 @@ export const size = {
   well: 40, // round icon wells and avatars in rows
   tileIcon: 29, // the icon tile at the start of a row
   navBar: 44, // the nav bar under the status bar
-  tabBar: 49, // the tab bar above the home indicator
+  tabBar: 64, // the floating tab bar's capsule (its ends are fully round: radius = tabBar / 2)
+  tabBarGap: 12, // between the floating tab bar and the bottom safe-area inset
+  tabPill: 52, // the active tab's tinted pill inside the capsule
   button: 50, // filled and tinted buttons
 } as const;
 
