@@ -5,7 +5,9 @@ import type { Site, SiteStatus } from '@/api/circles';
 import { Icon, Sheet, StatusChip, Text, type ChipTone } from '@/components/ui';
 import { AccountButton } from '@/features/account/account-sheet';
 import { ago } from '@/features/overview/model';
-import { radius, size, space, touch, type, makeStyles, useTheme } from '@/theme';
+import { radius, space, touch, type, makeStyles, useTheme } from '@/theme';
+
+import { Checkmark, GroupItem, InsetGroup } from './inset-group';
 
 export const SITE_STATUS: Record<SiteStatus, { tone: ChipTone; label: string }> = {
   online: { tone: 'ok', label: 'Online' },
@@ -21,9 +23,10 @@ export function siteStatusLine(site: Site, now: number): string {
 }
 
 /**
- * The tab header. Overview leads with the site name (Title large, so it never competes with the
- * verdict); the other tabs pass `title` and lead with the screen ("Devices", "Alerts"), with the
- * site in the line below (prototype). With two or more sites, the site name opens a switcher.
+ * The tab header (DESIGN.md "The tab shell"). Overview's large title is the site name; the other
+ * tabs pass `title` and lead with the screen ("Devices", "Alerts"), with the site in the line
+ * below. With two or more sites, the site name opens the switcher: a short sheet listing the
+ * sites, a checkmark on the one showing (an iOS menu as a sheet). Your avatar sits on the right.
  */
 export function SiteHeader({
   site,
@@ -48,9 +51,6 @@ export function SiteHeader({
     setOpen(true);
   };
   const many = sites.length > 1;
-  const chevron = (size: number, color: string) => (
-    <Icon name="chevronDown" size={size} color={color} weight={2.25} />
-  );
   return (
     <View style={styles.bar}>
       <View style={styles.head}>
@@ -64,12 +64,13 @@ export function SiteHeader({
               onPress={openSwitcher}
               accessibilityRole={many ? 'button' : undefined}
               accessibilityLabel={many ? `${site.name}, ${sub}. Switch site` : `${site.name}, ${sub}`}
+              hitSlop={many ? { top: 12, bottom: 12 } : undefined}
               style={({ pressed }) => [styles.subRow, pressed && styles.pressed]}>
-              <Text role="bodySmall" color={many ? 'text' : 'text2'} numberOfLines={1} shrink>
+              <Text role="subheadline" color={many ? 'text' : 'text2'} numberOfLines={1} shrink>
                 {site.name}
               </Text>
-              {many ? chevron(14, colors.text) : null}
-              <Text role="bodySmall" color="text2" tabular numberOfLines={1}>
+              {many ? <Icon name="chevronDown" size={14} color={colors.tint} weight={2.4} /> : null}
+              <Text role="subheadline" color="text2" tabular numberOfLines={1} shrink>
                 {` · ${sub}`}
               </Text>
             </Pressable>
@@ -85,21 +86,34 @@ export function SiteHeader({
               <Text role="largeTitle" numberOfLines={1} shrink>
                 {site.name}
               </Text>
-              {many ? chevron(22, colors.tint) : null}
+              {many ? (
+                <View style={styles.switchGlyph}>
+                  <Icon name="chevronDown" size={20} color={colors.tint} weight={2.4} />
+                </View>
+              ) : null}
             </Pressable>
-            <Text role="bodySmall" color="text2" tabular>
+            <Text role="subheadline" color="text2" tabular>
               {sub}
             </Text>
           </>
         )}
         <Sheet open={open} onClose={() => setOpen(false)} title="Switch site">
-          <View style={styles.list}>
+          <InsetGroup onSheet>
             {sites.map((s) => {
               const st = SITE_STATUS[s.status];
               const current = s.id === site.id;
               return (
-                <Pressable
+                <GroupItem
                   key={s.id}
+                  title={s.name}
+                  subtitle={current ? `Showing now · ${siteStatusLine(s, now)}` : siteStatusLine(s, now)}
+                  end={
+                    <>
+                      <StatusChip tone={st.tone} label={st.label} />
+                      <Checkmark on={current} />
+                    </>
+                  }
+                  chevron={false}
                   onPress={() => {
                     setOpen(false);
                     onSwitch(s.id);
@@ -107,21 +121,15 @@ export function SiteHeader({
                   accessibilityRole="radio"
                   accessibilityState={{ checked: current }}
                   accessibilityLabel={`${s.name}, ${st.label}`}
-                  style={({ pressed }) => [styles.row, current && styles.current, pressed && styles.pressed]}>
-                  <View style={styles.rowText}>
-                    <Text role="title">{s.name}</Text>
-                    <Text role="bodySmall" color="text2">
-                      {current ? `Showing now · ${siteStatusLine(s, now)}` : siteStatusLine(s, now)}
-                    </Text>
-                  </View>
-                  <StatusChip tone={st.tone} label={st.label} />
-                </Pressable>
+                />
               );
             })}
-          </View>
+          </InsetGroup>
         </Sheet>
       </View>
-      <AccountButton />
+      <View style={styles.avatar}>
+        <AccountButton />
+      </View>
     </View>
   );
 }
@@ -142,34 +150,24 @@ export function SiteHeaderSkeleton() {
           <View style={styles.skelSub} />
         </View>
       </View>
-      <AccountButton />
+      <View style={styles.avatar}>
+        <AccountButton />
+      </View>
     </View>
   );
 }
 
 const useStyles = makeStyles(({ colors }) => ({
-  skelName: { width: 140, height: type.largeTitle.fontSize, borderRadius: radius.small, backgroundColor: colors.card },
-  skelLine: { height: type.bodySmall.lineHeight, justifyContent: 'center' },
-  skelSub: { width: 180, height: type.bodySmall.fontSize, borderRadius: radius.small, backgroundColor: colors.card },
+  skelName: { width: 160, height: type.largeTitle.fontSize, borderRadius: radius.small, backgroundColor: colors.fill },
+  skelLine: { height: type.subheadline.lineHeight, justifyContent: 'center' },
+  skelSub: { width: 200, height: type.subheadline.fontSize - 2, borderRadius: radius.small, backgroundColor: colors.tertiaryFill },
   bar: { flexDirection: 'row', alignItems: 'flex-start', gap: space.s3 },
   head: { flex: 1, gap: 2 },
   // maxWidth: sized to the name, but never past the avatar, so a long name ends in an ellipsis.
-  name: { flexDirection: 'row', alignItems: 'center', gap: space.s1, alignSelf: 'flex-start', maxWidth: '100%', minHeight: touch.min, borderRadius: radius.pill },
-  subRow: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', maxWidth: '100%', minHeight: 24, flexShrink: 1 },
-  pressed: { opacity: 0.7 },
-  list: { gap: space.item },
-  row: {
-    minHeight: size.row,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.s3,
-    backgroundColor: colors.raised,
-    borderRadius: radius.row,
-    paddingHorizontal: space.s4,
-    paddingVertical: space.s3,
-    borderWidth: 2,
-    borderColor: 'transparent',
-  },
-  current: { borderColor: colors.tint },
-  rowText: { flex: 1, gap: 2 },
+  name: { flexDirection: 'row', alignItems: 'center', gap: space.s1, alignSelf: 'flex-start', maxWidth: '100%', minHeight: touch.min },
+  switchGlyph: { width: 28, height: 28, borderRadius: radius.pill, backgroundColor: colors.tertiaryFill, alignItems: 'center', justifyContent: 'center', marginLeft: space.s1 },
+  subRow: { flexDirection: 'row', alignItems: 'center', gap: 2, alignSelf: 'flex-start', maxWidth: '100%', minHeight: 24, flexShrink: 1 },
+  // The avatar lines up with the large title's middle.
+  avatar: { minHeight: touch.min, justifyContent: 'center' },
+  pressed: { opacity: 0.6 },
 }));

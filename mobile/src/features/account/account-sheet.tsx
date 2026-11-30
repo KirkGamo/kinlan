@@ -1,12 +1,13 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { Pressable } from 'react-native';
 
 import type { Role } from '@/api/circles';
 import { selectCircle, useCurrentCircle } from '@/api/selection';
 import { useMe, useSession } from '@/api/session';
-import { Button, Sheet, Text } from '@/components/ui';
-import { radius, space, makeStyles } from '@/theme';
+import { Icon, Loader, Sheet, Text } from '@/components/ui';
+import { Checkmark, GroupItem, InsetGroup } from '@/features/overview/inset-group';
+import { makeStyles, touch, useTheme } from '@/theme';
 
 import { Avatar } from './avatar';
 
@@ -14,11 +15,13 @@ export const ROLE_WORD: Record<Role, string> = { owner: 'Owner', admin: 'Admin',
 
 /**
  * The avatar at the top right of the four tabs and its account sheet (briefs.md interaction
- * model): you, your role here, Your Circles to switch between, Account settings and Sign out.
- * Switching a Circle returns to Overview.
+ * model), as an iOS grouped sheet: you, your role here, Your Circles to switch between (a
+ * checkmark on the one showing), Account settings, and Sign out in red. It opens at half height
+ * and drags up. Switching a Circle returns to Overview.
  */
 export function AccountButton() {
   const styles = useStyles();
+  const { colors } = useTheme();
   const me = useMe();
   const { circles, circle } = useCurrentCircle();
   const { signOut } = useSession();
@@ -33,23 +36,33 @@ export function AccountButton() {
         accessibilityRole="button"
         accessibilityLabel={`Account: ${name}`}
         accessibilityHint="Your Circles, account settings and sign out"
-        hitSlop={4}
+        hitSlop={(touch.min - 40) / 2}
         style={({ pressed }) => [pressed && styles.pressed]}>
         <Avatar name={name || '?'} me size={40} />
       </Pressable>
-      <Sheet open={open} onClose={() => setOpen(false)} title={name || 'Account'}>
-        <Text role="bodySmall" color="text2">
-          {me.data ? `${me.data.email}${circle ? ` · ${ROLE_WORD[circle.role]} in ${circle.name}` : ''}` : ''}
-        </Text>
-        <Text role="silk" color="text2">
-          Your Circles
-        </Text>
-        <View style={styles.list}>
+      <Sheet
+        open={open}
+        onClose={() => setOpen(false)}
+        title={name || 'Account'}
+        detents={['medium', 'large']}
+        meta={
+          me.data ? (
+            <Text role="footnote" color="text2">
+              {`${me.data.email}${circle ? ` · ${ROLE_WORD[circle.role]} in ${circle.name}` : ''}`}
+            </Text>
+          ) : null
+        }>
+        <InsetGroup header="Your Circles" onSheet>
           {(circles.data ?? []).map((c) => {
             const current = c.id === circle?.id;
             return (
-              <Pressable
+              <GroupItem
                 key={c.id}
+                title={c.name}
+                subtitle={`${ROLE_WORD[c.role]} · ${c.member_count} ${c.member_count === 1 ? 'member' : 'members'} · ${c.site_count} ${c.site_count === 1 ? 'site' : 'sites'}`}
+                tabular
+                end={<Checkmark on={current} />}
+                chevron={false}
                 onPress={() => {
                   setOpen(false);
                   if (!current) {
@@ -60,67 +73,47 @@ export function AccountButton() {
                 accessibilityRole="radio"
                 accessibilityState={{ checked: current }}
                 accessibilityLabel={`${c.name}, ${ROLE_WORD[c.role]}, ${c.site_count} ${c.site_count === 1 ? 'site' : 'sites'}`}
-                style={({ pressed }) => [styles.row, current && styles.current, pressed && styles.pressed]}>
-                <View style={styles.rowText}>
-                  <Text role="title">{c.name}</Text>
-                  <Text role="bodySmall" color="text2">
-                    {`${ROLE_WORD[c.role]} · ${c.member_count} ${c.member_count === 1 ? 'member' : 'members'} · ${c.site_count} ${c.site_count === 1 ? 'site' : 'sites'}`}
-                  </Text>
-                </View>
-                {current ? (
-                  <Text role="labelSmall" color="yellow">
-                    Showing
-                  </Text>
-                ) : null}
-              </Pressable>
+              />
             );
           })}
-        </View>
-        <Button
-          label="Create or join another Circle"
-          variant="ghost"
-          onPress={() => {
-            setOpen(false);
-            router.push('/onboarding');
-          }}
-        />
-        <Button
-          label="Account settings"
-          variant="ghost"
-          onPress={() => {
-            setOpen(false);
-            router.navigate('/settings');
-          }}
-        />
-        <Button
-          label="Sign out"
-          variant="ghost"
-          loading={leaving}
-          onPress={() => {
-            setLeaving(true);
-            void signOut();
-          }}
-        />
+          <GroupItem
+            title="Create or join another Circle"
+            start={<Icon name="plus" size={20} color={colors.tint} weight={2.2} />}
+            chevron={false}
+            onPress={() => {
+              setOpen(false);
+              router.push('/onboarding');
+            }}
+          />
+        </InsetGroup>
+        <InsetGroup onSheet>
+          <GroupItem
+            title="Account settings"
+            onPress={() => {
+              setOpen(false);
+              router.navigate('/settings');
+            }}
+          />
+        </InsetGroup>
+        <InsetGroup onSheet>
+          <GroupItem
+            title="Sign out"
+            titleColor="red"
+            chevron={false}
+            end={leaving ? <Loader label="Sign out…" color={colors.red} /> : undefined}
+            accessibilityState={{ busy: leaving }}
+            onPress={() => {
+              if (leaving) return;
+              setLeaving(true);
+              void signOut();
+            }}
+          />
+        </InsetGroup>
       </Sheet>
     </>
   );
 }
 
-const useStyles = makeStyles(({ colors }) => ({
+const useStyles = makeStyles(() => ({
   pressed: { opacity: 0.75 },
-  list: { gap: space.item },
-  row: {
-    minHeight: 64,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.s3,
-    backgroundColor: colors.raised,
-    borderRadius: radius.row,
-    paddingHorizontal: space.s4,
-    paddingVertical: space.s3,
-    borderWidth: 2,
-    borderColor: 'transparent',
-  },
-  current: { borderColor: colors.tint },
-  rowText: { flex: 1, gap: 2 },
 }));
