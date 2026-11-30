@@ -522,7 +522,8 @@ const useStyles = makeStyles(({ colors }) => ({
   actions: { flexDirection: 'row', gap: space.s2, marginTop: space.s1 },
   actionsStacked: { flexDirection: 'column' },
   action: { flex: 1 },
-  actionStacked: { flex: 0 },
+  // Not `flex: 0`: on the web that collapses each wrapper to zero height and the buttons overlap.
+  actionStacked: { flexGrow: 0, flexShrink: 0, flexBasis: 'auto' },
   fact: {
     minHeight: touch.min,
     flexDirection: 'row',
