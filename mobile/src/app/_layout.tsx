@@ -192,6 +192,7 @@ function Routes({
         <Stack.Screen
           name="diagnose"
           options={{
+            presentation: 'modal', // a task you finish and close, as on iOS
             headerShown: true,
             title: 'Diagnose',
             headerStyle: { backgroundColor: colors.bg },
