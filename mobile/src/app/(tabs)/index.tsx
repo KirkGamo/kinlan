@@ -1,12 +1,14 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, RefreshControl, View } from 'react-native';
+import { RefreshControl, View } from 'react-native';
 
 import { useSiteSummary, type Circle, type Site, type SiteSummary } from '@/api/circles';
 import { useDevices, useLatency, useMembers } from '@/api/overview';
 import { canManage as manages, selectSite, useTabData } from '@/api/selection';
-import { Button, Card, ErrorCard, Icon, Loader, Screen, SectionLabel, StatusChip, Text } from '@/components/ui';
+import { Button, Card, ErrorCard, Loader, Row, Screen, StatusChip, Text } from '@/components/ui';
+import { DiagnoseButton } from '@/features/overview/diagnose-button';
 import { HealthCard } from '@/features/overview/health-card';
+import { GroupItem, InsetGroup } from '@/features/overview/inset-group';
 import { LatencyChart } from '@/features/overview/latency-chart';
 import { LightStrip } from '@/features/overview/light-strip';
 import { ago, isStale, lights, problems, verdict, type Light, type Problem } from '@/features/overview/model';
@@ -14,7 +16,7 @@ import { People } from '@/features/overview/people';
 import { SiteHeader, SiteHeaderSkeleton } from '@/features/overview/site-header';
 import { useNow } from '@/hooks/use-now';
 import { haptics } from '@/haptics';
-import { radius, size, space, touch, makeStyles, useTheme } from '@/theme';
+import { size, space, makeStyles, useTheme } from '@/theme';
 
 const UNLIT: Light[] = Array.from({ length: 5 }, () => ({ state: 'unlit', value: '—' }));
 
@@ -28,7 +30,7 @@ export default function OverviewScreen() {
   if (tab.state === 'loading') return <Skeleton />;
   if (tab.state === 'error') {
     return (
-      <Screen>
+      <Screen title="Overview">
         <ErrorCard message={tab.message} onRetry={tab.retry} />
       </Screen>
     );
@@ -85,7 +87,7 @@ function Live({ circle, site, sites }: { circle: Circle; site: Site; sites: Site
           <ErrorCard message={summary.error.message} onRetry={() => void summary.refetch()} />
         ) : (
           <Card style={styles.loading}>
-            <Loader label="Loading the site" />
+            <Loader label="Loading the site" slowHint />
           </Card>
         )}
       </Screen>
@@ -115,12 +117,13 @@ function Live({ circle, site, sites }: { circle: Circle; site: Site; sites: Site
     else if (p.key === 'review') reviewDevices();
     else router.navigate(p.to);
   };
+  const peopleEnd = devices.data?.some((d) => d.owner) ? (stale ? 'devices' : 'devices online') : undefined;
 
   return (
     <Screen
       title={site.name}
       header={header}
-      fab={(collapsed: boolean) => <DiagnoseFab onPress={diagnose} collapsed={collapsed} canRun={canManage} />}
+      actions={<DiagnoseButton onPress={diagnose} canRun={canManage} />}
       refreshControl={
         <RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.tint} colors={[colors.onYellow]} progressBackgroundColor={colors.yellow} />
       }>
@@ -132,146 +135,106 @@ function Live({ circle, site, sites }: { circle: Circle; site: Site; sites: Site
       <Card style={styles.verdict}>
         <View style={styles.meta}>
           <StatusChip tone={v.tone} label={v.chip} />
-          <Text role="bodySmall" color={stale ? 'orange' : 'text2'} tabular>
+          <Text role="footnote" color={stale ? 'orange' : 'text2'} tabular>
             {s.last_seen_at ? `Updated ${ago(s.last_seen_at, now)}` : 'No data yet'}
           </Text>
         </View>
         <Text role="title1" accessibilityRole="header">
           {v.title}
         </Text>
-        <Text role="body" color="text2">
+        <Text role="callout" color="text2">
           {v.text}
         </Text>
         {summary.isRefetchError ? (
-          <Text role="bodySmall" color="orange">
+          <Text role="footnote" color="orange">
             {`Couldn’t refresh: ${(summary.error?.message ?? 'no connection').replace(/\.$/, '')}. Showing the last data.`}
           </Text>
         ) : null}
       </Card>
 
       {open.length ? (
-        <>
-          <SectionLabel end={String(open.length)}>Open problems</SectionLabel>
-          {open.map((p) => (
-            <Pressable
-              key={p.key}
-              onPress={() => openProblem(p)}
-              accessibilityRole="button"
-              accessibilityLabel={`${p.title}. ${p.key === 'outage' && canManage ? 'Run a diagnose to find where it breaks.' : p.next}`}
-              style={({ pressed }) => [styles.row, pressed && styles.pressed]}>
-              <View style={styles.rowText}>
-                <Text role="title">{p.title}</Text>
-                <Text role="bodySmall" color="text2">
-                  {p.key === 'outage' && canManage ? 'Run a diagnose to find where it breaks.' : p.next}
-                </Text>
-              </View>
-              <StatusChip tone={p.tone} label={p.chip} />
-            </Pressable>
-          ))}
-        </>
+        <InsetGroup header="Open problems" end={String(open.length)}>
+          {open.map((p) => {
+            const next = p.key === 'outage' && canManage ? 'Run a diagnose to find where it breaks.' : p.next;
+            return (
+              <Row
+                key={p.key}
+                title={p.title}
+                subtitle={next}
+                end={<StatusChip tone={p.tone} label={p.chip} />}
+                onPress={() => openProblem(p)}
+                accessibilityLabel={`${p.title}. ${next}`}
+              />
+            );
+          })}
+        </InsetGroup>
       ) : null}
 
-      <SectionLabel end={devices.data?.some((d) => d.owner) ? (stale ? 'devices' : 'devices online') : undefined}>
-        Your people
-      </SectionLabel>
       {devices.data && members.data ? (
-        <People members={members.data} devices={devices.data} stale={stale} />
-      ) : devices.isError || members.isError ? (
-        <ErrorCard message={(devices.error ?? members.error)?.message ?? ''} onRetry={() => void Promise.all([devices.refetch(), members.refetch()])} />
+        <People members={members.data} devices={devices.data} stale={stale} end={peopleEnd} />
       ) : (
-        <Card style={styles.loading}>
-          <Loader label="Loading people" />
-        </Card>
+        <InsetGroup header="Your people" end={peopleEnd}>
+          {devices.isError || members.isError ? (
+            <ErrorCard message={(devices.error ?? members.error)?.message ?? ''} onRetry={() => void Promise.all([devices.refetch(), members.refetch()])} />
+          ) : (
+            <View style={styles.loadingRow}>
+              <Loader label="Loading people" />
+            </View>
+          )}
+        </InsetGroup>
       )}
 
-      <SectionLabel>Health</SectionLabel>
       <HealthCard score={s.score} grade={s.grade} summary={s.grade_summary} deductions={s.deductions} sweepKey={`${site.id}-${ignite}`} onDevices={reviewDevices} />
 
-      {/* The heading opens the full history (Site detail); the chart itself is for dragging. */}
-      <Pressable
-        onPress={() => router.push({ pathname: '/site', params: { site: site.id } })}
-        accessibilityRole="button"
-        accessibilityLabel="Connection history"
-        accessibilityHint="Latency from 1 hour to 30 days, lost pings and every outage"
-        style={({ pressed }) => [styles.historyLink, pressed && styles.pressed]}>
-        <SectionLabel end="See history" endLink>Connection · 24 h</SectionLabel>
-      </Pressable>
-      <LatencyChart data={latency.data} loading={latency.isPending} error={latency.isError ? latency.error.message : undefined} />
+      {/* The chart is for dragging; the row under it opens the full history (Site detail). */}
+      <InsetGroup header="Connection · 24 h">
+        <LatencyChart data={latency.data} loading={latency.isPending} error={latency.isError ? latency.error.message : undefined} />
+        <Row
+          title="See history"
+          icon="pulse"
+          onPress={() => router.push({ pathname: '/site', params: { site: site.id } })}
+          accessibilityLabel="Connection history"
+          accessibilityHint="Latency from 1 hour to 30 days, lost pings and every outage"
+        />
+      </InsetGroup>
 
-      <SectionLabel>Devices</SectionLabel>
-      <DevicesRow summary={s} stale={stale} />
+      <InsetGroup header="Devices">
+        <DevicesRow summary={s} stale={stale} />
+      </InsetGroup>
 
-      <SectionLabel>Report</SectionLabel>
-      <Pressable
-        onPress={() => router.push({ pathname: '/report', params: { site: site.id } })}
-        accessibilityRole="button"
-        accessibilityLabel="Network report. A PDF with the chart, devices, outages and security advice."
-        style={({ pressed }) => [styles.row, pressed && styles.pressed]}>
-        <View style={styles.rowText}>
-          <Text role="title">Network report</Text>
-          <Text role="bodySmall" color="text2">
-            A PDF with the chart, devices, outages and security advice.
-          </Text>
-        </View>
-        <Text role="label" color="yellow">
-          PDF
-        </Text>
-      </Pressable>
+      <InsetGroup header="Report">
+        <Row
+          title="Network report"
+          subtitle="A PDF with the chart, devices, outages and security advice."
+          icon="doc"
+          value="PDF"
+          onPress={() => router.push({ pathname: '/report', params: { site: site.id } })}
+          accessibilityLabel="Network report. A PDF with the chart, devices, outages and security advice."
+        />
+      </InsetGroup>
     </Screen>
   );
 }
 
-/**
- * The Diagnose pill: opens Diagnose and, for owners and admins, starts a run (viewers see the last
- * result). Shrinks to its glyph while the page scrolls down, so it doesn't cover the cards
- * (after-critique, #96).
- */
-function DiagnoseFab({ onPress, collapsed, canRun }: { onPress: () => void; collapsed: boolean; canRun: boolean }) {
-  const styles = useStyles();
-  const { colors } = useTheme();
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel="Diagnose"
-      accessibilityHint={canRun ? 'Runs the six checks to find where the network breaks' : 'Shows the last check of where the network breaks'}
-      style={({ pressed }) => [styles.fab, collapsed && styles.fabCollapsed, pressed && styles.fabPressed]}>
-      <Icon name="pulse" size={20} color={colors.onYellow} weight={2.25} />
-      {collapsed ? null : (
-        <Text role="label" color="onYellow">
-          Diagnose
-        </Text>
-      )}
-    </Pressable>
-  );
-}
-
 function DevicesRow({ summary, stale }: { summary: SiteSummary; stale: boolean }) {
-  const styles = useStyles();
   const n = summary.needs_review;
   return (
-    <Pressable
+    <GroupItem
+      title={stale ? `${summary.devices_total} devices` : `${summary.devices_online} of ${summary.devices_total} online`}
+      subtitle={
+        stale
+          ? 'Who’s online shows again when the agent reports.'
+          : n
+            ? 'Review the new ones: say whose they are.'
+            : 'Everything here has been seen before.'
+      }
+      tabular
+      end={n ? <StatusChip tone="new" label={`${n} new to review`} /> : null}
       onPress={() => router.navigate('/devices')}
-      accessibilityRole="button"
       accessibilityHint="Opens Devices"
-      style={({ pressed }) => [styles.row, pressed && styles.pressed]}>
-      <View style={styles.rowText}>
-        <Text role="title" tabular>
-          {stale ? `${summary.devices_total} devices` : `${summary.devices_online} of ${summary.devices_total} online`}
-        </Text>
-        <Text role="bodySmall" color="text2">
-          {stale
-            ? 'Who’s online shows again when the agent reports.'
-            : n
-              ? 'Review the new ones: say whose they are.'
-              : 'Everything here has been seen before.'}
-        </Text>
-      </View>
-      {n ? <StatusChip tone="new" label={`${n} new to review`} /> : null}
-    </Pressable>
+    />
   );
 }
-
 
 function Unpaired({ site, sites, canManage }: { site: Site; sites: Site[]; canManage: boolean }) {
   const styles = useStyles();
@@ -283,12 +246,12 @@ function Unpaired({ site, sites, canManage }: { site: Site; sites: Site[]; canMa
         <Text role="title1" accessibilityRole="header">
           Pair the agent to start
         </Text>
-        <Text role="body" color="text2">
+        <Text role="callout" color="text2">
           {canManage
             ? 'The lights come on once a PC on this network runs the KinLAN agent. It takes about two minutes.'
             : 'An owner or admin of this Circle needs to pair a PC on this network. The lights come on once they do.'}
         </Text>
-        <Text role="bodySmall" color="text2">
+        <Text role="footnote" color="text2">
           The KinLAN Agent is a small program on a Windows PC on this network. It does the checking.
         </Text>
         {canManage ? (
@@ -304,8 +267,10 @@ function NoSites({ circle, canManage }: { circle: Circle; canManage: boolean }) 
   return (
     <Screen title={circle.name}>
       <Card style={styles.verdict}>
-        <Text role="title1">No sites yet</Text>
-        <Text role="body" color="text2">
+        <Text role="title1" accessibilityRole="header">
+          No sites yet
+        </Text>
+        <Text role="callout" color="text2">
           {canManage
             ? 'A site is one network, like your home Wi-Fi or a lab. Add one, then pair a PC on it.'
             : 'An owner or admin of this Circle needs to add a site first.'}
@@ -321,48 +286,18 @@ function NoSites({ circle, canManage }: { circle: Circle; canManage: boolean }) 
 function Skeleton() {
   const styles = useStyles();
   return (
-    <Screen>
-      <SiteHeaderSkeleton />
+    <Screen header={<SiteHeaderSkeleton />}>
       <LightStrip lights={UNLIT} igniteKey="skeleton" />
       <Card style={styles.loading}>
-        <Loader label="Loading" />
+        <Loader label="Loading" slowHint />
       </Card>
     </Screen>
   );
 }
 
-const useStyles = makeStyles(({ colors }) => ({
-  historyLink: { minHeight: touch.min, justifyContent: 'flex-end' },
-  verdict: { paddingTop: space.s5, gap: space.s2 },
+const useStyles = makeStyles(() => ({
+  verdict: { paddingTop: space.s4, paddingBottom: space.s5, gap: space.s2 },
   meta: { flexDirection: 'row', alignItems: 'center', gap: space.s3, flexWrap: 'wrap' },
   loading: { alignItems: 'center', justifyContent: 'center', minHeight: size.loading },
-  row: {
-    minHeight: size.row,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.s3,
-    backgroundColor: colors.card,
-    borderRadius: radius.row,
-    borderCurve: 'continuous',
-    paddingHorizontal: space.s4,
-    paddingVertical: space.s3,
-  },
-  pressed: { backgroundColor: colors.raised },
-  fab: {
-    minHeight: 56,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.s2,
-    paddingHorizontal: space.s5,
-    borderRadius: radius.pill,
-    backgroundColor: colors.yellow,
-    shadowColor: colors.onYellow, // black in both appearances
-    shadowOpacity: 0.4,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 6,
-  },
-  fabCollapsed: { width: 56, paddingHorizontal: 0, justifyContent: 'center' },
-  fabPressed: { transform: [{ scale: 0.96 }] },
-  rowText: { flex: 1, gap: 2 },
+  loadingRow: { alignItems: 'center', justifyContent: 'center', minHeight: size.loading },
 }));
