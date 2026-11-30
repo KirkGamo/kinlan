@@ -2,9 +2,9 @@ import { useState } from 'react';
 
 import { ApiError } from '@/api/client';
 import { useSession } from '@/api/session';
-import { Button, FormScreen, Text } from '@/components/ui';
+import { Button, Field, FieldGroup, FormScreen, Text } from '@/components/ui';
 import { SlowHint } from '@/components/ui/brand';
-import { AuthHeader, FieldGroup, GroupedField, SwitchLink } from '@/features/onboarding/grouped-fields';
+import { AuthHeader, SwitchLink } from '@/features/onboarding/grouped-fields';
 
 export default function SignInScreen() {
   const { signIn } = useSession();
@@ -36,8 +36,9 @@ export default function SignInScreen() {
         </Text>
       </AuthHeader>
       <FieldGroup>
-        <GroupedField
+        <Field
           label="Email"
+          placeholder="name@example.com"
           value={email}
           onChangeText={setEmail}
           keyboardType="email-address"
@@ -46,8 +47,9 @@ export default function SignInScreen() {
           textContentType="emailAddress"
           returnKeyType="next"
         />
-        <GroupedField
+        <Field
           label="Password"
+          placeholder="Your password"
           value={password}
           onChangeText={setPassword}
           secret

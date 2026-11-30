@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 
 import type { Device, Member } from '@/api/overview';
 import { useUpdateDevice } from '@/api/devices';
-import { Button, Icon, Sheet, StatusChip, Text, TextField, type IconName } from '@/components/ui';
+import { Button, Field, Icon, Sheet, StatusChip, Text, type IconName } from '@/components/ui';
 import { haptics } from '@/haptics';
 import { space, touch, makeStyles, useTheme } from '@/theme';
 
@@ -109,8 +109,9 @@ function Actions({
       );
     return (
       <>
-        <TextField
+        <Field
           label="Name"
+          surface="card"
           value={name}
           onChangeText={setName}
           placeholder={d.hostname ?? d.vendor ?? 'Living room TV'}
