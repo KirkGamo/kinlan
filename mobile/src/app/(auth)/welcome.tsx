@@ -22,17 +22,17 @@ export default function WelcomeScreen() {
         </Text>
       </View>
       <View style={styles.pitch}>
-        <Text role="title" align="center">
+        <Text role="title2" align="center">
           Know when the internet breaks, and where.
         </Text>
-        <Text role="bodySmall" color="text2" align="center">
+        <Text role="callout" color="text2" align="center">
           KinLAN watches the networks your Circle shares, from home to the lab, and tells everyone
           when something needs attention.
         </Text>
       </View>
       <View style={styles.actions}>
         <Button label="Create an account" onPress={() => router.push('/sign-up')} />
-        <Button label="I already have an account" variant="ghost" onPress={() => router.push('/sign-in')} />
+        <Button label="I already have an account" variant="plain" onPress={() => router.push('/sign-in')} />
         {/* A real link on the web (<a href>); on the phone it opens the browser. */}
         <Link href={ELSEWHERE.url as Href} asChild>
           <Pressable

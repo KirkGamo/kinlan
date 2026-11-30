@@ -1,12 +1,10 @@
-import { Link } from 'expo-router';
 import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
 
 import { ApiError } from '@/api/client';
 import { useSession } from '@/api/session';
-import { Button, FormScreen, Text, TextField } from '@/components/ui';
+import { Button, FormScreen, Text } from '@/components/ui';
 import { SlowHint } from '@/components/ui/brand';
-import { space } from '@/theme';
+import { AuthHeader, FieldGroup, GroupedField, SwitchLink } from '@/features/onboarding/grouped-fields';
 
 export default function SignInScreen() {
   const { signIn } = useSession();
@@ -32,11 +30,13 @@ export default function SignInScreen() {
 
   return (
     <FormScreen>
-      <Text role="body" color="text2">
-        Welcome back. Sign in to see your Circle’s networks.
-      </Text>
-      <View style={styles.fields}>
-        <TextField
+      <AuthHeader title="Sign in">
+        <Text role="body" color="text2" align="center">
+          Welcome back. Sign in to see your Circle’s networks.
+        </Text>
+      </AuthHeader>
+      <FieldGroup>
+        <GroupedField
           label="Email"
           value={email}
           onChangeText={setEmail}
@@ -46,7 +46,7 @@ export default function SignInScreen() {
           textContentType="emailAddress"
           returnKeyType="next"
         />
-        <TextField
+        <GroupedField
           label="Password"
           value={password}
           onChangeText={setPassword}
@@ -57,24 +57,15 @@ export default function SignInScreen() {
           returnKeyType="go"
           onSubmitEditing={submit}
         />
-      </View>
+      </FieldGroup>
       {error ? (
-        <Text role="bodySmall" color="red" accessibilityRole="alert">
+        <Text role="footnote" color="red" accessibilityRole="alert">
           {error}
         </Text>
       ) : null}
       <Button label="Sign in" onPress={submit} loading={busy} />
       <SlowHint active={busy} />
-      <Text role="bodySmall" color="text2" align="center">
-        New to KinLAN?{' '}
-        <Link href="/sign-up" replace>
-          <Text role="bodySmall" color="yellow">
-            Create an account
-          </Text>
-        </Link>
-      </Text>
+      <SwitchLink prompt="New to KinLAN?" label="Create an account" href="/sign-up" />
     </FormScreen>
   );
 }
-
-const styles = StyleSheet.create({ fields: { gap: space.s4 } });
