@@ -65,14 +65,14 @@ export function PortCheck({
     <View style={styles.root}>
       <Button
         label={check.running ? 'Checking ports…' : result ? 'Check again' : deviceId ? 'Check ports' : 'Check every device'}
-        variant="ghost"
+        variant="tinted"
         onPress={check.run}
         loading={check.running}
         disabled={disabled}
         accessibilityHint="Tries file sharing, remote access and unencrypted logins, without changing anything"
       />
       {disabled && why ? (
-        <Text role="bodySmall" color="text2">
+        <Text role="footnote" color="text2">
           {why}
         </Text>
       ) : null}
@@ -81,14 +81,14 @@ export function PortCheck({
           <StatusChip tone={risky.length ? 'down' : 'ok'} label={risky.length ? `${risky.length} risky` : 'No risky ports'} />
           {/* flex: 1 lets the sentence wrap beside the chip instead of running off (Android). */}
           <View style={styles.resultText}>
-            <Text role="bodySmall" color="text2">
+            <Text role="footnote" color="text2">
               {`${deviceId ? 'Checked this device' : `Checked ${devices} ${devices === 1 ? 'device' : 'devices'}`} in ${seconds} s.${info ? ` ${info} web admin ${info === 1 ? 'page' : 'pages'} answered.` : ''}`}
             </Text>
           </View>
         </View>
       ) : null}
       {check.error ? (
-        <Text role="bodySmall" color="red" accessibilityRole="alert">
+        <Text role="footnote" color="red" accessibilityRole="alert">
           {check.error}
         </Text>
       ) : null}
