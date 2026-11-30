@@ -1,18 +1,19 @@
 import { useState } from 'react';
-import { StyleSheet, View, type LayoutChangeEvent } from 'react-native';
+import { View, type LayoutChangeEvent } from 'react-native';
 import Svg, { Circle, G, Line, Text as SvgText } from 'react-native-svg';
 
 import type { SiteSummary } from '@/api/circles';
 import type { Device, DeviceType } from '@/api/overview';
 import { Card, described, IconGlyph, Text } from '@/components/ui';
 import { ms } from '@/features/overview/model';
-import { FONT_FAMILY, useTheme } from '@/theme';
+import { FONT_FAMILY, makeStyles, space, touch, useTheme } from '@/theme';
 
 import { DEVICE_ICONS } from './icons';
-import { matches, type Filter } from './model';
+import { matches, searchMatches, type Filter } from './model';
 
 const NODE = 20; // node radius
-const MIN_GAP = 54; // ring spacing between node centres: a 32-dp node, its 14-dp label and a gap
+const MIN_GAP = 54;
+const MIN_HEIGHT = 340; // ring spacing between node centres: a 32-dp node, its 14-dp label and a gap
 
 type Node = {
   key: string;
@@ -34,6 +35,7 @@ type Node = {
 export function DeviceMap({
   devices,
   filter,
+  query = '',
   summary,
   gatewayIp,
   selectedId,
@@ -43,6 +45,8 @@ export function DeviceMap({
 }: {
   devices: Device[];
   filter: Filter;
+  /** The search under the title: devices that don't match fade back, like the filter. */
+  query?: string;
   summary: SiteSummary | undefined;
   gatewayIp: string | null;
   selectedId: string | null;
@@ -51,6 +55,7 @@ export function DeviceMap({
   onMore: () => void;
   stale: boolean;
 }) {
+  const styles = useStyles();
   const { colors } = useTheme();
   const [width, setWidth] = useState(0);
   const onLayout = (e: LayoutChangeEvent) => setWidth(Math.round(e.nativeEvent.layout.width));
@@ -59,7 +64,7 @@ export function DeviceMap({
   const agentPc = devices.find((d) => d.is_agent && d !== router);
   const others = devices.filter((d) => d !== router && d !== agentPc);
 
-  const H = Math.max(340, Math.round(width * 1.05));
+  const H = Math.max(MIN_HEIGHT, Math.round(width * 1.05));
   const cx = width / 2;
   const cy = H * 0.55;
   const R = Math.min(width * 0.38, H * 0.36);
@@ -108,7 +113,7 @@ export function DeviceMap({
       ring: ringColor(d),
       badge: d.needs_review ? 'New' : undefined,
       device: d,
-      dim: !matches(d, filter),
+      dim: !matches(d, filter) || !searchMatches(d, query),
     });
   }
   if (hidden) {
@@ -133,7 +138,10 @@ export function DeviceMap({
   const online = devices.filter((d) => d.online).length;
   const fresh = devices.filter((d) => d.needs_review).length;
   const summaryLabel =
-    `Network map. Router, ${online} ${online === 1 ? 'device' : 'devices'} online` +
+    // Stale: online counts are hidden (they'd be old), so it counts devices instead.
+    (stale
+      ? `Network map. Router, ${devices.length} ${devices.length === 1 ? 'device' : 'devices'}, agent offline`
+      : `Network map. Router, ${online} ${online === 1 ? 'device' : 'devices'} online`) +
     (fresh ? `, ${fresh} new` : '') +
     (providerDown ? ', internet down' : summary?.internet?.ok ? `, internet ${ms(summary.internet.rtt_ms)}` : '') +
     '. Every device is also in the People and Status lists.';
@@ -156,7 +164,7 @@ export function DeviceMap({
                 y1={cy}
                 x2={n.x}
                 y2={n.y}
-                stroke={n.device && n.device.id === sel ? colors.tint : colors.border}
+                stroke={n.device && n.device.id === sel ? colors.tint : colors.separator}
                 strokeWidth={n.device && n.device.id === sel ? 2.5 : 1.5}
                 opacity={n.dim || (sel && n.device?.id !== sel) ? 0.35 : 1}
               />
@@ -194,10 +202,10 @@ export function DeviceMap({
             ))}
           </Svg>
         ) : (
-          <View style={{ height: 340 }} />
+          <View style={styles.placeholder} />
         )}
       </View>
-      <Text role="bodySmall" color="text2">
+      <Text role="footnote" color="text2">
         {nameAll ? '' : hidden ? `Tap a device to see its name, or +${hidden} more for the full list. ` : 'Tap a device to see its name. '}
         Shows which devices share this network, not how they’re wired: KinLAN can’t tell Wi-Fi from cable or see extenders.
       </Text>
@@ -240,16 +248,20 @@ function MapNode({
   const r = big ? NODE + 6 : small ? NODE - 4 : NODE;
   const icon = big ? 26 : small ? 16 : 20;
   const label = n.label.length > 14 ? `${n.label.slice(0, 13)}…` : n.label;
+  const hit = Math.max(r, touch.min / 2);
   return (
     <G opacity={n.dim ? 0.35 : 1} onPress={onPress}>
+      {/* An all-but-invisible disc, so the tap area reaches 44/48 even on small nodes. */}
+      {onPress ? <Circle cx={n.x} cy={n.y} r={hit} fill={colors.secondaryGroupedBackground} fillOpacity={0.01} /> : null}
       {selected ? <Circle cx={n.x} cy={n.y} r={r + 6} fill="none" stroke={colors.tint} strokeWidth={3} /> : null}
-      <Circle cx={n.x} cy={n.y} r={r} fill={colors.raised} stroke={n.ring} strokeWidth={2.5} />
+      {/* Opaque, so the links under a node don't show through it. */}
+      <Circle cx={n.x} cy={n.y} r={r} fill={colors.tertiaryGroupedBackground} stroke={n.ring} strokeWidth={2.5} />
       <G transform={`translate(${n.x - icon / 2} ${n.y - icon / 2}) scale(${icon / 24})`}>
         <IconGlyph name={DEVICE_ICONS[n.type]} color={colors.text} weight={1.75} />
       </G>
       {n.badge ? (
         <>
-          <Circle cx={n.x + r * 0.75} cy={n.y - r * 0.75} r={6} fill={colors.orange} stroke={colors.card} strokeWidth={2} />
+          <Circle cx={n.x + r * 0.75} cy={n.y - r * 0.75} r={6} fill={colors.orange} stroke={colors.secondaryGroupedBackground} strokeWidth={2} />
         </>
       ) : null}
       {n.label ? (
@@ -268,6 +280,7 @@ function MapNode({
   );
 }
 
-const styles = StyleSheet.create({
-  card: { paddingHorizontal: 12 },
-});
+const useStyles = makeStyles(() => ({
+  card: { paddingHorizontal: space.s3, gap: space.s3 },
+  placeholder: { height: MIN_HEIGHT },
+}));
