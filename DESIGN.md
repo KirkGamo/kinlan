@@ -215,8 +215,14 @@ A 32-pt grey track with a raised thumb that springs to the selected segment (a f
 ### Search field (`SearchField`)
 A grey rounded field (10-pt corners) with a magnifier, body text and a clear button once there's text. Goes under the large title.
 
-### Fields (`TextField`)
-A footnote label above a grey-filled box (10-pt corners), body text; the focus ring and the cursor are `tint`; errors turn the ring red with a red footnote below. Passwords get a tinted Show / Hide.
+### Fields (`FieldGroup`, `Field`)
+iOS inset grouped rows (`components/ui/field.tsx`), the only text-entry primitive besides `SearchField`.
+- **Group:** rows on `secondaryGroupedBackground` with 10-pt corners, hairline separators inset to the text, an optional footer note. On a card or sheet pass `surface="card"` (`tertiaryGroupedBackground`). A `Field` outside a group draws as a one-row group.
+- **Row:** at least 52 pt; a footnote label above a body (17) input with a real placeholder in `tertiaryLabel` ("name@example.com", "At least 8 characters"). No box, ring or height change on focus: the label turns `tint` and the caret is `tint`.
+- **Android / web chrome:** the input has a transparent background, no underline (`underlineColorAndroid="transparent"`), zero padding and `textAlignVertical: 'center'`; the web input has no outline. Fields with an `autoComplete` type stay autofillable (`importantForAutofill="yes"`); the others opt out.
+- **Passwords:** an eye / eye-slash button on the input's line, centred on it, with a 44/48 target ("Show password" / "Hide password").
+- **Errors:** the label turns red and a line with the alert glyph and the message appears in the row (`accessibilityRole="alert"`), never colour alone. A hint is a secondary footnote line, replaced by the error while one shows.
+- **Keyboard:** in a group, `returnKeyType="next"` (the default when a row follows) moves focus to the next row; the last row uses "go" or "done" and its `onSubmitEditing` submits the form.
 
 ### Sheets (`Sheet`)
 `secondaryGroupedBackground`, 12-pt top corners, a 36 x 5 grabber, over the scrim. The head: an optional 44-pt icon tile, the title2 heading with an optional meta line (a chip and a short fact), and a 30-pt round close button (44/48 hit area).
