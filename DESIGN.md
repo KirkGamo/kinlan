@@ -96,7 +96,7 @@ The app follows the phone's appearance. Light is iOS's grey grouped background w
 **Key characteristics:**
 - The five-light strip (Agent PC, Router, Internet, DNS, Web) is the first read on Overview and Diagnose, and their ignite is the one signature motion.
 - Inset grouped lists with hairline separators, and a few hero cards (the verdict, the lights, the chart).
-- Large titles that collapse into a centred small title under a translucent bar; a translucent tab bar.
+- Large titles that collapse into a centred small title under a translucent bar; a floating, translucent capsule tab bar.
 - Signal yellow for brand and selection only. Every status is a colour plus a glyph plus a word.
 - Inter at the iOS text-style sizes, tabular figures for every number.
 - Springs without bounce; Reduce Motion turns movement into short fades.
@@ -166,7 +166,7 @@ One SF-style set drawn for KinLAN (`mobile/src/components/ui/icons.tsx`): 24-uni
 
 A single column on a 4-dp grid, 16 dp from the edges. Inset grouped sections sit 16 dp in, with their header 16 dp further in (matching the row text). Touch targets are 44 pt minimum, raised to 48 dp on Android (`touch.min`); controls that draw smaller (the 32-pt segmented track, 34-pt chips) reach it with hit slop.
 
-**The tab shell.** Each tab screen is a `LargeTitleScreen` (`Screen` is the same thing under its old name): the grouped background, a 44-pt nav bar under the status bar, then the large title, then content. As the page scrolls, the large title moves away under the bar, the bar's translucent material fades in with a hairline, and a centred small title (headline) fades in. Right-side actions stay in the nav bar. Pull to refresh starts under the bar. The tab bar floats over the bottom, translucent; the shell pads content by its height (`TabBarInsetContext`).
+**The tab shell.** Each tab screen is a `LargeTitleScreen` (`Screen` is the same thing under its old name): the grouped background, a 44-pt nav bar under the status bar, then the large title, then content. As the page scrolls, the large title moves away under the bar, the bar's translucent material fades in with a hairline, and a centred small title (headline) fades in. Right-side actions stay in the nav bar. Pull to refresh starts under the bar. The tab bar floats over the bottom as a capsule; the shell pads content by its whole footprint (capsule, gap and safe area, `TabBarInsetContext`), so content scrolls under it and the last rows clear it. A floating action button sits 16 dp above it.
 
 **Pushed screens** (Diagnose, Connection, Report, onboarding, sign-in) keep the native stack header with system Back, themed to the grouped background.
 
@@ -174,10 +174,10 @@ The light strip is a fixed five-column instrument whatever the width. The web bu
 
 ## Materials and depth
 
-Depth comes from tone and material, not borders or shadows.
-- **Material (blur):** only on the tab bar, nav bars and sheet heads (`BlurBar`). Web uses a real `backdrop-filter` blur. Android uses expo-blur's blur where the content behind is wrapped in a `BlurTarget` (the nav bar of `LargeTitleScreen`); on Android 11 and older, and wherever there's no target (the tab bar), it's the translucent solid `bar`.
+Depth comes from tone and material, not borders or shadows; the few exceptions are listed here.
+- **Material (blur):** only on the tab bar, nav bars and sheet heads (`BlurBar`). Web uses a real `backdrop-filter` blur. Android uses expo-blur's blur where the content behind is wrapped in a `BlurTarget` (the nav bar of `LargeTitleScreen`); on Android 11 and older, and wherever there's no target (the tab bar), it's the near-opaque solid `bar` (94 %), so labels stay readable over any content.
 - **Surfaces** stack ground → card → fill. A pressed row turns `highlight`.
-- **Shadows:** the segmented control's thumb (as on iOS) and the Diagnose floating button. Sheets sit over a scrim and cast none.
+- **Shadows:** the segmented control's thumb (as on iOS), the Diagnose floating button, and the floating tab bar: one soft shadow (4-pt y offset, 14-pt blur, black at 12 % in light, 50 % in dark so it reads on black; `boxShadow`, which Android draws natively). Nothing else floats, so nothing else casts one. The lit-light glow is the only coloured halo. Sheets sit over a scrim and cast none.
 - **Retired:** the perforated texture. It's gone from the verdict card and the splash.
 
 ## Components
@@ -224,7 +224,14 @@ A footnote label above a grey-filled box (10-pt corners), body text; the focus r
 - Closes with the close button, the scrim, Esc, system Back, or a drag down past 30% (a tick as it crosses) or a quick flick. Enters with a spring; Reduce Motion fades. With the keyboard up, the sheet rides on it.
 
 ### Tab bar (`TabsShell`, `TabBar`)
-One JS tabs navigator for Android and the web. Translucent material with a hairline top; four destinations (Overview, Devices, Alerts, Settings) with an icon and a caption2 label. The active tab's icon is filled and both are `tint`; the others are secondary. Alerts carries a red count badge. Tapping the current tab again scrolls its screen to the top; on Devices, once more at the top clears the filter. Changing tab ticks.
+One JS tabs navigator for Android and the web, drawn by the same component on both.
+- **Shape:** a floating capsule 64 pt tall with fully round, continuous ends (radius 32), 16 pt from the left and right edges and 12 pt above the bottom safe-area inset (`size.tabBar`, `size.tabBarGap`).
+- **Material:** `BlurBar` (a real blur on the web; the near-opaque `bar` solid on Android), a hairline `separator` border all round, and the one soft shadow (see Materials and depth). Both appearances.
+- **Tabs:** four destinations (Overview, Devices, Alerts, Settings), each an icon over a caption2 label. The active tab sits on a 52-pt tinted pill (`tints.yellow`) with a filled icon and label in `tint`, semibold; the others are outline icons in the secondary colour. The pill springs between tabs (`motion.spring.snappy`); under Reduce Motion it cross-fades. Targets are the full tab, at least 48 dp.
+- **Badge:** Alerts carries a red count badge (99+ at most); its count is in the tab's screen-reader label.
+- **Large text:** from a font scale of 1.3 the labels drop and the icons grow a little; screen-reader labels don't change.
+- **Keyboard:** while the software keyboard is up (Android; the web has no keyboard events), the bar slides down and fades out, and can't be reached; it comes back when the keyboard closes. Reduce Motion: a fade only.
+- **Behaviour:** tapping the current tab again scrolls its screen to the top; on Devices, once more at the top clears the filter and search. Changing tab ticks.
 
 ### The light strip (signature)
 Five equal columns in a hero card: a 22-dp lamp (green, orange or red with its glow, or unlit with a rim), the layer name, and its value with tabular figures. On open and after a site switch the lights ignite left to right (110-ms stagger, each popping to 1.18). A failing light keeps a slow red breathing ring. Tapping a lamp opens its layer sheet. Keep the five names and their order.
