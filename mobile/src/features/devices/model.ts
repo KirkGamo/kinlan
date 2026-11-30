@@ -39,3 +39,23 @@ export function facts(d: Device): string {
 export function isPrivateAddress(mac: string): boolean {
   return /^.[26ae]/i.test(mac);
 }
+
+/** The search under the title: name, maker, IP address or owner, ignoring case. */
+export function searchMatches(d: Device, query: string): boolean {
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+  return [d.display_name, d.vendor, d.ip, d.owner?.display_name].some((v) => v != null && v.toLowerCase().includes(q));
+}
+
+/** Whose it is, in a word: a person, Shared, or nothing when nobody has said. */
+export function ownerName(d: Device): string | null {
+  return d.owner?.display_name ?? (d.owner_set ? 'Shared' : null);
+}
+
+/**
+ * A row's second line: the owner (when the list isn't already grouped by person), then the
+ * address and maker, then Trusted.
+ */
+export function rowLine(d: Device, withOwner: boolean): string {
+  return [withOwner ? ownerName(d) : null, facts(d), d.trusted ? 'Trusted' : null].filter(Boolean).join(' · ');
+}

@@ -1,25 +1,33 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useState } from 'react';
-import { Pressable, RefreshControl, useWindowDimensions, View } from 'react-native';
+import { Fragment, useEffect, useState } from 'react';
+import { RefreshControl, View } from 'react-native';
 
 import { useSiteSummary, type Circle, type Site } from '@/api/circles';
 import { useDevices, useMembers, type Device, type Member } from '@/api/overview';
 import { selectSite, useTabData } from '@/api/selection';
 import { useReviewDevices } from '@/api/devices';
-import { Button, Card, Chips, ErrorCard, Icon, Loader, Screen, SectionLabel, Segmented, StatusChip, Text } from '@/components/ui';
+import { Button, Card, Chips, ErrorCard, Loader, Screen, SearchField, SegmentedControl, Text } from '@/components/ui';
 import { DeviceMap } from '@/features/devices/device-map';
 import { DeviceActions } from '@/features/devices/device-actions';
+import {
+  DeviceRow,
+  EmptyState,
+  InsetGroup,
+  PersonHeader,
+  ReviewBar,
+  ReviewHeader,
+  SectionHeader,
+  StaleNote,
+} from '@/features/devices/device-list';
 import { DeviceSheet } from '@/features/devices/device-sheet';
 import { PortCheck } from '@/features/devices/port-check';
-import { DeviceIcon } from '@/features/devices/icons';
-import { chip, facts, FILTERS, matches, type Filter } from '@/features/devices/model';
+import { FILTERS, matches, searchMatches, type Filter } from '@/features/devices/model';
 import { isStale } from '@/features/overview/model';
-import { Avatar } from '@/features/account/avatar';
 import { useMe } from '@/api/session';
 import { SiteHeader } from '@/features/overview/site-header';
 import { useNow } from '@/hooks/use-now';
 import { haptics } from '@/haptics';
-import { radius, size, space, touch, makeStyles, useTheme } from '@/theme';
+import { makeStyles, size, space, useTheme } from '@/theme';
 
 type View_ = 'people' | 'status' | 'map';
 const VIEWS: { key: View_; label: string }[] = [
@@ -55,28 +63,25 @@ export default function DevicesScreen() {
   if (!site) {
     return (
       <Screen title="Devices">
-        <Card>
-          <Text role="body" color="text2">
-            No sites yet. Add a site on Overview, then pair a PC on it to see its devices.
-          </Text>
-        </Card>
+        <EmptyState icon="house" body="No sites yet. Add a site on Overview, then pair a PC on it to see its devices." />
       </Screen>
     );
   }
   if (site.status === 'pending') {
     return (
       <Screen title="Devices" header={<SiteHeader title="Devices" site={site} sites={sites} sub="Not paired yet" onSwitch={selectSite} />}>
-        <Card>
-          <Text role="title">No devices yet</Text>
-          <Text role="body" color="text2">
-            {canManage
+        <EmptyState
+          icon="devices"
+          title="No devices yet"
+          body={
+            canManage
               ? 'Devices appear after the agent’s first scan. Pair a PC on this network first.'
-              : 'Devices appear once an owner or admin pairs a PC on this network.'}
-          </Text>
+              : 'Devices appear once an owner or admin pairs a PC on this network.'
+          }>
           {canManage ? (
             <Button label="Pair the agent" onPress={() => router.push({ pathname: '/onboarding/pair', params: { site: site.id } })} />
           ) : null}
-        </Card>
+        </EmptyState>
       </Screen>
     );
   }
@@ -93,6 +98,7 @@ function Live({ circle, site, sites, canManage }: { circle: Circle; site: Site; 
   const meId = useMe().data?.id;
   const [view, setView] = useState<View_>('people');
   const [filter, setFilter] = useState<Filter>('all');
+  const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<string | null>(null);
   const [pingOnOpen, setPingOnOpen] = useState(false);
   // Long-press (or a row's TalkBack action) opens quick actions; `rename` jumps to the form.
@@ -118,6 +124,7 @@ function Live({ circle, site, sites, canManage }: { circle: Circle; site: Site; 
   if (filterRequest && filterRequest !== handledFilter) {
     setHandledFilter(filterRequest);
     setFilter(askedFilter as Filter);
+    setQuery(''); // a link shows everything it points at
   } else if (!filterRequest && handledFilter) {
     setHandledFilter(undefined);
   }
@@ -171,6 +178,9 @@ function Live({ circle, site, sites, canManage }: { circle: Circle; site: Site; 
     setRefreshing(false);
   }
 
+  const searching = query.trim().length > 0;
+  const shows = (d: Device) => matches(d, filter) && searchMatches(d, query);
+
   let body;
   if (devices.isPending || members.isPending) {
     body = (
@@ -182,18 +192,18 @@ function Live({ circle, site, sites, canManage }: { circle: Circle; site: Site; 
     body = <ErrorCard message={(devices.error ?? members.error)?.message ?? ''} onRetry={() => void refresh()} />;
   } else if (list.length === 0) {
     body = (
-      <Card>
-        <Text role="title">No devices found yet</Text>
-        <Text role="body" color="text2">
-          The agent scans the network every few minutes. Devices show up here after its first scan.
-        </Text>
-      </Card>
+      <EmptyState
+        icon="devices"
+        title="No devices found yet"
+        body="The agent scans the network every few minutes. Devices show up here after its first scan."
+      />
     );
   } else if (view === 'map') {
     body = (
       <DeviceMap
         devices={list}
         filter={filter}
+        query={query}
         summary={summary.data}
         gatewayIp={site.gateway_ip}
         selectedId={selected}
@@ -205,11 +215,12 @@ function Live({ circle, site, sites, canManage }: { circle: Circle; site: Site; 
   } else {
     const groups = view === 'people' ? byPerson(list, members.data ?? []) : byStatus(list);
     const shown = groups
-      .map((g) => ({ ...g, items: g.items.filter((d) => matches(d, filter)) }))
-      .filter((g) => g.items.length > 0 || (g.person && filter === 'all'));
+      .map((g) => ({ ...g, items: g.items.filter(shows) }))
+      .filter((g) => g.items.length > 0 || (g.person && filter === 'all' && !searching));
+    const swipe = canManage && !picking ? { siteId: site.id, members: members.data ?? [] } : undefined;
     body = shown.length ? (
       shown.map((g) => (
-        <View key={g.key} style={styles.group}>
+        <Fragment key={g.key}>
           {g.person ? (
             <PersonHeader name={g.title} items={g.items} stale={stale} me={g.key === meId} />
           ) : g.key === 'review' && canManage && g.items.length > 1 ? (
@@ -221,33 +232,47 @@ function Live({ circle, site, sites, canManage }: { circle: Circle; site: Site; 
               onAll={() => setPicking(new Set(g.items.map((d) => d.id)))}
             />
           ) : (
-            <SectionLabel end={String(g.items.length)}>{g.title}</SectionLabel>
+            <SectionHeader
+              title={g.title}
+              end={
+                <Text role="footnote" color="text2" tabular>
+                  {String(g.items.length)}
+                </Text>
+              }
+            />
           )}
           {g.items.length ? (
-            g.items.map((d) => (
-              <DeviceRow
-                key={d.id}
-                d={d}
-                stale={stale}
-                picked={picking && g.key === 'review' ? picking.has(d.id) : undefined}
-                onPress={() => (picking && g.key === 'review' ? toggle(d.id) : open(d.id))}
-                onActions={canManage && !picking ? (rename) => setActions({ device: d, rename }) : undefined}
-                onPing={canManage ? () => open(d.id, true) : undefined}
-              />
-            ))
+            <InsetGroup>
+              {g.items.map((d, i) => (
+                <DeviceRow
+                  key={d.id}
+                  d={d}
+                  stale={stale}
+                  first={i === 0}
+                  withOwner={view !== 'people'}
+                  picked={picking && g.key === 'review' ? picking.has(d.id) : undefined}
+                  onPress={() => (picking && g.key === 'review' ? toggle(d.id) : open(d.id))}
+                  onActions={canManage && !picking ? (rename) => setActions({ device: d, rename }) : undefined}
+                  onPing={canManage ? () => open(d.id, true) : undefined}
+                  swipe={swipe}
+                />
+              ))}
+            </InsetGroup>
           ) : (
-            <Text role="bodySmall" color="text2">
-              No devices yet. Open one and choose them under “Whose is this?”.
-            </Text>
+            <View style={styles.footnote}>
+              <Text role="footnote" color="text2">
+                No devices yet. Open one and choose them under “Whose is this?”.
+              </Text>
+            </View>
           )}
-        </View>
+        </Fragment>
       ))
     ) : (
-      <Card>
-        <Text role="body" color="text2">
-          No devices match this filter.
-        </Text>
-      </Card>
+      <EmptyState
+        icon="search"
+        body={searching ? `No devices match “${query.trim()}”.` : 'No devices match this filter.'}>
+        {searching ? <Button label="Clear search" variant="plain" onPress={() => setQuery('')} /> : null}
+      </EmptyState>
     );
   }
 
@@ -257,34 +282,28 @@ function Live({ circle, site, sites, canManage }: { circle: Circle; site: Site; 
       header={<SiteHeader title="Devices" site={site} sites={sites} sub={sub} onSwitch={selectSite} />}
       fab={picking ? <ReviewBar count={picking.size} busy={review.isPending} error={review.isError ? review.error.message : null} onTrust={() => act({ trusted: true })} onShared={() => act({ trusted: true, owner_user_id: null })} /> : null}
       onReselectAtTop={() => {
-        // Tapping Devices again at the top clears the filter.
-        if (filter === 'all') return;
+        // Tapping Devices again at the top clears the filter (and the search).
+        if (filter === 'all' && !query) return;
         haptics.tick();
         setFilter('all');
+        setQuery('');
       }}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.tint} colors={[colors.onYellow]} progressBackgroundColor={colors.yellow} />}>
-      {stale ? (
-        <Card style={styles.stale}>
-          <StatusChip tone="neutral" label="Offline" />
-          {/* flex: 1 lets the sentence wrap beside the chip instead of running off the card (Android). */}
-          <View style={styles.staleText}>
-            <Text role="bodySmall" color="text2">
-              The agent isn’t reporting, so who’s online may be out of date.
-            </Text>
-          </View>
-        </Card>
-      ) : null}
-      <Segmented label="Group devices by" options={VIEWS} value={view} onChange={setView} />
+      <SearchField value={query} onChangeText={setQuery} label="Search devices" placeholder="Name, maker, IP or owner" />
+      {stale ? <StaleNote /> : null}
+      <SegmentedControl label="Group devices by" options={VIEWS} value={view} onChange={setView} />
       <Chips label="Filter devices" variant="filter" options={FILTERS} value={filter} onChange={setFilter} />
       {body}
       {canManage ? (
         <>
-          <SectionLabel>Risky ports</SectionLabel>
-          <Text role="bodySmall" color="text2">
-            Checks every device for open file sharing, remote access and unencrypted logins. It runs
-            by itself every night at 3:00.
-          </Text>
-          <PortCheck siteId={site.id} disabled={stale} why={stale ? 'Port checks run from the agent, which is offline right now.' : undefined} />
+          <SectionHeader title="Risky ports" />
+          <Card>
+            <Text role="footnote" color="text2">
+              Checks every device for open file sharing, remote access and unencrypted logins. It runs
+              by itself every night at 3:00.
+            </Text>
+            <PortCheck siteId={site.id} disabled={stale} why={stale ? 'Port checks run from the agent, which is offline right now.' : undefined} />
+          </Card>
         </>
       ) : null}
       <DeviceSheet
@@ -334,202 +353,7 @@ function byStatus(list: Device[]): Group[] {
   ];
 }
 
-function PersonHeader({ name, items, stale, me }: { name: string; items: Device[]; stale: boolean; me: boolean }) {
-  const styles = useStyles();
-  const on = items.filter((d) => d.online).length;
-  return (
-    <View style={styles.person}>
-      <Avatar name={name} me={me} size={32} />
-      <Text role="title">{name}</Text>
-      <Text role="bodySmall" color="text2" tabular>
-        {stale || !items.length ? `${items.length} ${items.length === 1 ? 'device' : 'devices'}` : `${on} of ${items.length} online`}
-      </Text>
-    </View>
-  );
-}
-
-function DeviceRow({
-  d,
-  stale,
-  picked,
-  onPress,
-  onActions,
-  onPing,
-}: {
-  d: Device;
-  stale: boolean;
-  /** Selecting: whether this row is ticked; undefined when not selecting. */
-  picked?: boolean;
-  onPress: () => void;
-  /** Owners and admins: long-press opens quick actions (`true` opens on Rename). */
-  onActions?: (rename: boolean) => void;
-  onPing?: () => void;
-}) {
-  const styles = useStyles();
-  const { colors } = useTheme();
-  const st = chip(d, stale);
-  const canPing = !!d.ip && !stale;
-  return (
-    <Pressable
-      onPress={onPress}
-      onLongPress={
-        onActions
-          ? () => {
-              haptics.longPress();
-              onActions(false);
-            }
-          : undefined
-      }
-      accessibilityRole={picked === undefined ? 'button' : 'checkbox'}
-      accessibilityState={picked === undefined ? undefined : { checked: picked }}
-      accessibilityLabel={`${d.display_name}, ${st.label}${d.trusted ? ', trusted' : ''}. ${facts(d)}`}
-      accessibilityHint={picked === undefined ? 'Opens the device' : undefined}
-      // The same quick actions for TalkBack, where long-press isn't practical.
-      accessibilityActions={
-        onActions
-          ? [
-              { name: 'activate' },
-              ...(onPing && canPing ? [{ name: 'ping', label: 'Ping test' }] : []),
-              { name: 'actions', label: 'Quick actions' },
-              { name: 'rename', label: 'Rename' },
-            ]
-          : undefined
-      }
-      onAccessibilityAction={(e) => {
-        const name = e.nativeEvent.actionName;
-        if (name === 'ping') onPing?.();
-        else if (name === 'actions') onActions?.(false);
-        else if (name === 'rename') onActions?.(true);
-        else onPress();
-      }}
-      style={({ pressed }) => [styles.row, pressed && styles.pressed]}>
-      {picked === undefined ? (
-        <View style={styles.icon}>
-          <DeviceIcon type={d.device_type} size={20} color={d.online && !stale ? colors.text : colors.text2} />
-        </View>
-      ) : (
-        <View style={[styles.icon, picked ? styles.checkOn : styles.checkOff]}>
-          {picked ? (
-            <Icon name="checkmark" size={18} color={colors.onYellow} weight={2.5} />
-          ) : null}
-        </View>
-      )}
-      <View style={styles.rowText}>
-        <Text role="title" numberOfLines={1}>
-          {d.display_name}
-        </Text>
-        <Text role="bodySmall" color="text2" numberOfLines={1} tabular>
-          {d.trusted ? `${facts(d)} · Trusted` : facts(d)}
-        </Text>
-      </View>
-      <StatusChip tone={st.tone} label={st.label} />
-    </Pressable>
-  );
-}
-
-
-/** The "Needs review" label, with Select / Cancel at its end and Select all while selecting. */
-function ReviewHeader({
-  count,
-  picking,
-  onStart,
-  onCancel,
-  onAll,
-}: {
-  count: number;
-  picking: Set<string> | null;
-  onStart: () => void;
-  onCancel: () => void;
-  onAll: () => void;
-}) {
-  const styles = useStyles();
-  return (
-    <View>
-      <View style={styles.reviewHead}>
-        <Text role="silk" color="text2">
-          {`Needs review · ${count}`}
-        </Text>
-        <Pressable
-          onPress={picking ? onCancel : onStart}
-          accessibilityRole="button"
-          accessibilityLabel={picking ? 'Stop selecting' : 'Select devices to review together'}
-          style={({ pressed }) => [styles.reviewLink, pressed && styles.pressed]}>
-          <Text role="silk" color="yellow">
-            {picking ? 'Cancel' : 'Select'}
-          </Text>
-        </Pressable>
-      </View>
-      {picking && picking.size < count ? (
-        <Pressable onPress={onAll} accessibilityRole="button" style={({ pressed }) => [styles.reviewLink, pressed && styles.pressed]}>
-          <Text role="labelSmall" color="yellow">{`Select all ${count}`}</Text>
-        </Pressable>
-      ) : null}
-    </View>
-  );
-}
-
-/**
- * Takes the floating slot while selecting: how many, then two answers for all of them. Both trust
- * them, so they leave Needs review; the second also says they're shared (in the sheet, choosing
- * an owner alone leaves a device new, which in a batch would read as nothing happening).
- */
-function ReviewBar({
-  count,
-  busy,
-  error,
-  onTrust,
-  onShared,
-}: {
-  count: number;
-  busy: boolean;
-  error: string | null;
-  onTrust: () => void;
-  onShared: () => void;
-}) {
-  const styles = useStyles();
-  const { width } = useWindowDimensions();
-  return (
-    <View style={[styles.bar, { width: width - 2 * space.gutter }]}>
-      <Text role="bodySmall" color={error ? 'red' : 'text2'} accessibilityLiveRegion="polite">
-        {error ?? (count ? `${count} selected` : 'Tap the devices to review together.')}
-      </Text>
-      <Button label="Mark as trusted" onPress={onTrust} disabled={!count} loading={busy} />
-      <Button label="Trust as shared" variant="ghost" onPress={onShared} disabled={!count || busy} />
-    </View>
-  );
-}
-
-const useStyles = makeStyles(({ colors }) => ({
+const useStyles = makeStyles(() => ({
   center: { minHeight: size.loading, alignItems: 'center', justifyContent: 'center' },
-  stale: { flexDirection: 'row', alignItems: 'center', gap: space.s3, paddingVertical: space.s3 },
-  staleText: { flex: 1 },
-  group: { gap: space.item },
-  person: { flexDirection: 'row', alignItems: 'center', gap: space.s3, marginTop: space.s5, paddingHorizontal: space.s1 },
-  row: {
-    minHeight: size.row,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.s3,
-    backgroundColor: colors.card,
-    borderRadius: radius.row,
-    borderCurve: 'continuous',
-    paddingHorizontal: space.s4,
-    paddingVertical: space.s3,
-  },
-  pressed: { backgroundColor: colors.raised },
-  icon: { width: size.well, height: size.well, borderRadius: radius.pill, backgroundColor: colors.raised, alignItems: 'center', justifyContent: 'center' },
-  rowText: { flex: 1, gap: 2 },
-  checkOn: { backgroundColor: colors.yellow },
-  checkOff: { backgroundColor: 'transparent', borderWidth: 2, borderColor: colors.unlitRing },
-  reviewHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: touch.min },
-  reviewLink: { minHeight: touch.min, justifyContent: 'center', paddingHorizontal: space.s1 },
-  bar: {
-    gap: space.s2,
-    padding: space.s3,
-    backgroundColor: colors.card,
-    borderRadius: radius.card,
-    borderCurve: 'continuous',
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
+  footnote: { paddingHorizontal: space.s4 },
 }));
