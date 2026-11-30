@@ -6,7 +6,7 @@ import { scheduleOnRN } from 'react-native-worklets';
 
 import { Icon, Text } from '@/components/ui';
 import { haptics } from '@/haptics';
-import { motion, radius, space, makeStyles, useTheme } from '@/theme';
+import { motion, space, makeStyles, useTheme } from '@/theme';
 
 /** Past this share of the card's width, letting go acknowledges. */
 const ACK_AT = 0.4;
@@ -16,9 +16,10 @@ const BACK_MS = motion.reducedFade;
 /**
  * Swipe an open alert to the right to acknowledge it: a check and "Acknowledge" show underneath,
  * a tick marks the point past which letting go counts, and the card slides out. A shortcut only:
- * the card's Acknowledge button and its TalkBack action do the same. `failed` brings it back.
+ * the row's Acknowledge button and its TalkBack action do the same. `failed` brings it back.
+ * It sits inside an inset group, which clips it; the row itself must be opaque.
  */
-export function SwipeToAck({ onAck, failed, children }: { onAck: () => void; failed: boolean; children: ReactNode }) {
+export function SwipeToAck({ onAck, failed = false, children }: { onAck: () => void; failed?: boolean; children: ReactNode }) {
   const styles = useStyles();
   const { colors } = useTheme();
   const reduce = useReducedMotion();
@@ -63,8 +64,10 @@ export function SwipeToAck({ onAck, failed, children }: { onAck: () => void; fai
         width.set(e.nativeEvent.layout.width);
       }}>
       <Animated.View style={[styles.under, under]} importantForAccessibility="no-hide-descendants">
-        <Icon name="checkmark" size={20} color={colors.text} weight={2.25} />
-        <Text role="labelSmall">Acknowledge</Text>
+        <Icon name="checkmark" size={20} color={colors.tint} weight={2.25} />
+        <Text role="subheadline" color="tint" strong>
+          Acknowledge
+        </Text>
       </Animated.View>
       <GestureDetector gesture={pan}>
         <Animated.View style={card}>{children}</Animated.View>
@@ -81,8 +84,6 @@ const useStyles = makeStyles(({ colors }) => ({
     bottom: 0,
     left: 0,
     backgroundColor: colors.raised,
-    borderRadius: radius.row, // the alert card's corners
-    borderCurve: 'continuous',
     flexDirection: 'row',
     alignItems: 'center',
     gap: space.s2,
