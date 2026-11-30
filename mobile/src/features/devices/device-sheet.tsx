@@ -25,6 +25,7 @@ import { PortCheck, portAdvice } from './port-check';
 const TYPES = (Object.keys(TYPE_LABEL) as DeviceType[]).map((key) => ({ key, label: TYPE_LABEL[key] }));
 /** Above this text size, two buttons side by side wrap their labels, so they stack. */
 const STACK_ABOVE_FONT_SCALE = 1.15;
+const STACK_BELOW_WIDTH = 400; // two 17-pt labels like "Mark as trusted" don't fit side by side below this
 const SHARED = '__shared';
 /** A ping reply cell. */
 const CELL = 28;
@@ -138,7 +139,9 @@ function Body({
       : 'None found in the daily check';
   const portsLoading = partial && d.open_risky_ports > 0;
   const renamed = name.trim() !== (d.custom_name ?? '');
-  const stack = useWindowDimensions().fontScale > STACK_ABOVE_FONT_SCALE; // follows the setting live
+  const win = useWindowDimensions();
+  // Stack when the text is enlarged or the phone is narrow, so neither label wraps; follows live.
+  const stack = win.fontScale > STACK_ABOVE_FONT_SCALE || win.width < STACK_BELOW_WIDTH;
 
   return (
     <>
