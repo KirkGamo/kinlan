@@ -2,7 +2,8 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 
 import { useCreateSite } from '@/api/circles';
-import { Button, FormScreen, Text, TextField } from '@/components/ui';
+import { Button, FormScreen, Text } from '@/components/ui';
+import { FieldGroup, GroupedField } from '@/features/onboarding/grouped-fields';
 
 /** A site is one network: one agent watches it. */
 export default function NewSiteScreen() {
@@ -32,16 +33,18 @@ export default function NewSiteScreen() {
       <Text role="body" color="text2">
         The KinLAN Agent is a small program on a Windows PC on this network. It does the checking.
       </Text>
-      <TextField
-        label="Site name"
-        value={name}
-        onChangeText={setName}
-        error={error}
-        placeholder="Home"
-        autoCapitalize="words"
-        returnKeyType="go"
-        onSubmitEditing={submit}
-      />
+      <FieldGroup>
+        <GroupedField
+          label="Site name"
+          value={name}
+          onChangeText={setName}
+          error={error}
+          placeholder="Home"
+          autoCapitalize="words"
+          returnKeyType="go"
+          onSubmitEditing={submit}
+        />
+      </FieldGroup>
       <Button label="Continue" onPress={submit} loading={create.isPending} />
     </FormScreen>
   );

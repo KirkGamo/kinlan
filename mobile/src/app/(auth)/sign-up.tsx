@@ -1,12 +1,10 @@
-import { Link } from 'expo-router';
 import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
 
 import { ApiError } from '@/api/client';
 import { useSession } from '@/api/session';
-import { Button, FormScreen, Text, TextField } from '@/components/ui';
+import { Button, FormScreen, Text } from '@/components/ui';
 import { SlowHint } from '@/components/ui/brand';
-import { space } from '@/theme';
+import { AuthHeader, FieldGroup, GroupedField, SwitchLink } from '@/features/onboarding/grouped-fields';
 
 type Errors = { name?: string; email?: string; password?: string; form?: string };
 
@@ -44,11 +42,13 @@ export default function SignUpScreen() {
 
   return (
     <FormScreen>
-      <Text role="body" color="text2">
-        You’ll create or join a Circle next: the people who look after a network together.
-      </Text>
-      <View style={styles.fields}>
-        <TextField
+      <AuthHeader title="Create your account">
+        <Text role="body" color="text2" align="center">
+          You’ll create or join a Circle next: the people who look after a network together.
+        </Text>
+      </AuthHeader>
+      <FieldGroup>
+        <GroupedField
           label="Your name"
           value={name}
           onChangeText={setName}
@@ -58,7 +58,7 @@ export default function SignUpScreen() {
           textContentType="name"
           returnKeyType="next"
         />
-        <TextField
+        <GroupedField
           label="Email"
           value={email}
           onChangeText={setEmail}
@@ -69,7 +69,7 @@ export default function SignUpScreen() {
           textContentType="emailAddress"
           returnKeyType="next"
         />
-        <TextField
+        <GroupedField
           label="Password"
           value={password}
           onChangeText={setPassword}
@@ -82,24 +82,15 @@ export default function SignUpScreen() {
           returnKeyType="go"
           onSubmitEditing={submit}
         />
-      </View>
+      </FieldGroup>
       {errors.form ? (
-        <Text role="bodySmall" color="red" accessibilityRole="alert">
+        <Text role="footnote" color="red" accessibilityRole="alert">
           {errors.form}
         </Text>
       ) : null}
       <Button label="Create account" onPress={submit} loading={busy} />
       <SlowHint active={busy} />
-      <Text role="bodySmall" color="text2" align="center">
-        Already have an account?{' '}
-        <Link href="/sign-in" replace>
-          <Text role="bodySmall" color="yellow">
-            Sign in
-          </Text>
-        </Link>
-      </Text>
+      <SwitchLink prompt="Already have an account?" label="Sign in" href="/sign-in" />
     </FormScreen>
   );
 }
-
-const styles = StyleSheet.create({ fields: { gap: space.s4 } });

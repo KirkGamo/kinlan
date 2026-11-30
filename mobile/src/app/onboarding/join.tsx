@@ -3,7 +3,8 @@ import { useEffect, useState } from 'react';
 
 import { useCircles, useJoinCircle } from '@/api/circles';
 import { selectCircle } from '@/api/selection';
-import { Button, FormScreen, Text, TextField } from '@/components/ui';
+import { Button, FormScreen, Text } from '@/components/ui';
+import { FieldGroup, GroupedField } from '@/features/onboarding/grouped-fields';
 
 export default function JoinScreen() {
   const join = useJoinCircle();
@@ -39,16 +40,18 @@ export default function JoinScreen() {
         Ask someone in the Circle to share an invite code from Settings. Codes work once and
         expire after 7 days.
       </Text>
-      <TextField
-        label="Invite code"
-        value={code}
-        onChangeText={setCode}
-        error={error}
-        placeholder="K7QM-2RXP"
-        autoCapitalize="characters"
-        returnKeyType="go"
-        onSubmitEditing={submit}
-      />
+      <FieldGroup>
+        <GroupedField
+          label="Invite code"
+          value={code}
+          onChangeText={setCode}
+          error={error}
+          placeholder="K7QM-2RXP"
+          autoCapitalize="characters"
+          returnKeyType="go"
+          onSubmitEditing={submit}
+        />
+      </FieldGroup>
       <Button label="Join" onPress={submit} loading={join.isPending || (joined != null && !arrived)} />
     </FormScreen>
   );

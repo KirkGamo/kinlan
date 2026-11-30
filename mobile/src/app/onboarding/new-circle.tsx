@@ -2,7 +2,8 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 
 import { useCreateCircle } from '@/api/circles';
-import { Button, FormScreen, Text, TextField } from '@/components/ui';
+import { Button, FormScreen, Text } from '@/components/ui';
+import { FieldGroup, GroupedField } from '@/features/onboarding/grouped-fields';
 
 export default function NewCircleScreen() {
   const create = useCreateCircle();
@@ -26,16 +27,18 @@ export default function NewCircleScreen() {
       <Text role="body" color="text2">
         Name it after the people or the place, so everyone recognises it.
       </Text>
-      <TextField
-        label="Circle name"
-        value={name}
-        onChangeText={setName}
-        error={error}
-        placeholder="Dela Cruz Home"
-        autoCapitalize="words"
-        returnKeyType="go"
-        onSubmitEditing={submit}
-      />
+      <FieldGroup>
+        <GroupedField
+          label="Circle name"
+          value={name}
+          onChangeText={setName}
+          error={error}
+          placeholder="Dela Cruz Home"
+          autoCapitalize="words"
+          returnKeyType="go"
+          onSubmitEditing={submit}
+        />
+      </FieldGroup>
       <Button label="Continue" onPress={submit} loading={create.isPending} />
     </FormScreen>
   );

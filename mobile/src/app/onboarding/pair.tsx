@@ -4,8 +4,10 @@ import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 
 import { usePairingCode, useSite, useSiteSummary } from '@/api/circles';
-import { Button, Card, ErrorCard, FormScreen, Loader, SectionLabel, StatusChip, Text } from '@/components/ui';
+import { Button, Card, ErrorCard, FormScreen, Loader, StatusChip, Text } from '@/components/ui';
 import { useAfter } from '@/components/ui/brand';
+import { CountdownRing } from '@/features/onboarding/countdown-ring';
+import { InsetGroup, ListRow } from '@/features/settings/inset-list';
 import { haptics } from '@/haptics';
 import { AGENT_PAGE, AGENT_URL } from '@/links';
 import { radius, space, makeStyles } from '@/theme';
@@ -89,16 +91,16 @@ function Waiting({ siteId, siteName }: { siteId: string; siteName: string }) {
   return (
     <FormScreen>
       <Card style={styles.codeCard}>
-        <Text role="bodySmall" color="text2" align="center">
+        <Text role="footnote" color="text2" align="center">
           {`Pairing code for ${siteName}`}
         </Text>
         {pairing.isError ? (
           <View style={styles.codeError}>
             <StatusChip tone="down" label="No code yet" />
-            <Text role="bodySmall" color="text2" align="center" accessibilityRole="alert">
+            <Text role="footnote" color="text2" align="center" accessibilityRole="alert">
               {pairing.error.message}
             </Text>
-            <Button label="Try again" variant="ghost" onPress={() => newCode()} />
+            <Button label="Try again" variant="tinted" onPress={() => newCode()} />
           </View>
         ) : !code ? (
           <Loader label="Making a pairing code" slowHint />
@@ -109,23 +111,25 @@ function Waiting({ siteId, siteName }: { siteId: string; siteName: string }) {
             accessibilityLabel={`Pairing code ${code.split('').join(' ')}${expired ? ', expired' : ''}`}>
             {code.split('').map((digit, i) => (
               <View key={i} style={[styles.digit, i === 3 && styles.gap, expired && styles.expired]}>
-                <Text role="display">{digit}</Text>
+                <Text role="largeTitle" tabular>
+                  {digit}
+                </Text>
               </View>
             ))}
           </View>
         )}
         {code && !expired ? (
-          <Text role="bodySmall" color="text2" align="center">
-            Expires in{' '}
-            <Text role="bodySmall" color="yellow">
-              {`${Math.floor(secondsLeft / 60)}:${String(secondsLeft % 60).padStart(2, '0')}`}
+          <View style={styles.countdown}>
+            <Text role="subheadline" color="text2">
+              Expires in
             </Text>
-          </Text>
+            <CountdownRing secondsLeft={secondsLeft} total={Math.max(CODE_LIFETIME_S, secondsLeft)} />
+          </View>
         ) : null}
         {expired ? (
           <Button label="This code expired. Get a new one" onPress={() => newCode()} loading={pairing.isPending} />
         ) : (
-          <Button label={copied ? 'Copied' : 'Copy code'} variant="ghost" onPress={copy} disabled={!code} />
+          <Button label={copied ? 'Copied' : 'Copy code'} variant="tinted" onPress={copy} disabled={!code} />
         )}
       </Card>
 
@@ -136,31 +140,29 @@ function Waiting({ siteId, siteName }: { siteId: string; siteName: string }) {
           <Loader label="Waiting for the agent" />
         )}
         <View style={styles.waitingText}>
-          <Text role="title" accessibilityLiveRegion="polite">
+          <Text role="headline" accessibilityLiveRegion="polite">
             {expired ? 'Code expired: get a new one above' : 'Waiting for the agent…'}
           </Text>
-          <Text role="bodySmall" color="text2">
+          <Text role="footnote" color="text2">
             {expired
               ? 'The agent can’t use an old code. Get a new one, then type it on the PC.'
               : 'Keep this screen open. It changes as soon as the PC connects.'}
           </Text>
           {longWait ? (
-            <Text role="bodySmall" color="text2">
+            <Text role="footnote" color="text2">
               {`Still waiting? Check that the PC is on the same Wi-Fi as ${siteName}, and that the code was typed before it expired.`}
             </Text>
           ) : null}
         </View>
       </Card>
 
-      <SectionLabel>On a PC on that network</SectionLabel>
-      <Card style={styles.choice}>
-        <Text role="title">KinLAN is already on that PC</Text>
-        <Text role="body" color="text2">
-          {`Connect the PC to ${siteName}’s network and run KinLAN-Agent.exe again. When it offers to pair this network, type yes, then type yes to agree and the 6-digit code above.`}
-        </Text>
-      </Card>
-      <Card>
-        <Text role="title">First time on that PC</Text>
+      <InsetGroup header="On a PC on that network">
+        <ListRow
+          title="KinLAN is already on that PC"
+          subtitle={`Connect the PC to ${siteName}’s network and run KinLAN-Agent.exe again. When it offers to pair this network, type yes, then type yes to agree and the 6-digit code above.`}
+        />
+      </InsetGroup>
+      <InsetGroup header="First time on that PC">
         <Step n={1}>{`Download KinLAN-Agent.exe from ${AGENT_PAGE}.`}</Step>
         <Step n={2}>
           Run it and approve the administrator prompt. If Windows says it protected your PC, choose
@@ -171,30 +173,35 @@ function Waiting({ siteId, siteName }: { siteId: string; siteName: string }) {
           above.
         </Step>
         <Step n={4}>That’s all: the agent starts with the PC from now on, with nobody signed in.</Step>
-        <Button
-          label={linkCopied ? 'Link copied' : 'Copy the download link'}
-          variant="ghost"
+        <ListRow
+          title={linkCopied ? 'Link copied' : 'Copy the download link'}
+          tinted
           onPress={copyLink}
           accessibilityHint="Copies the agent's download address, to send to the PC"
         />
-      </Card>
+      </InsetGroup>
     </FormScreen>
   );
 }
 
+const STEP_NUMBER = 26;
+
+/** A numbered step as a grouped row: the number in a round tile, the instruction beside it. */
 function Step({ n, children }: { n: number; children: string }) {
   const styles = useStyles();
   return (
-    <View style={styles.step}>
-      <View style={styles.stepNumber}>
-        <Text role="labelSmall">{String(n)}</Text>
-      </View>
-      <View style={styles.stepText}>
-        <Text role="body" color="text2">
-          {children}
-        </Text>
-      </View>
-    </View>
+    <ListRow
+      title={children}
+      lead={
+        <View style={styles.stepNumber}>
+          <Text role="footnote" strong tabular>
+            {String(n)}
+          </Text>
+        </View>
+      }
+      leadWidth={STEP_NUMBER}
+      accessibilityLabel={`Step ${n}. ${children}`}
+    />
   );
 }
 
@@ -236,35 +243,38 @@ function Connected({ siteName, devices }: { siteName: string; devices: number | 
 /** After this long with a live code and no agent, suggest what usually went wrong. */
 const LONG_WAIT_MS = 3 * 60_000;
 
+/** How long a pairing code lasts (the server's 10 minutes): the ring's full circle. */
+const CODE_LIFETIME_S = 10 * 60;
+
 const useStyles = makeStyles(({ colors }) => ({
   codeError: { alignItems: 'center', gap: space.s3 },
-  choice: { gap: space.s2 },
   codeCard: { alignItems: 'stretch', gap: space.s4, paddingVertical: space.s6 },
   digits: { flexDirection: 'row', justifyContent: 'center', gap: space.s2 },
   digit: {
-    width: 44,
-    height: 60,
+    minWidth: 44,
+    minHeight: 60,
+    paddingHorizontal: space.s1,
     borderRadius: radius.inner,
     borderCurve: 'continuous',
-    backgroundColor: colors.raised,
+    backgroundColor: colors.tertiaryGroupedBackground,
     alignItems: 'center',
     justifyContent: 'center',
   },
   gap: { marginLeft: space.s3 },
   expired: { opacity: 0.35 },
+  countdown: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.s3 },
   waiting: { flexDirection: 'row', alignItems: 'center', gap: space.s4 },
   waitingText: { flex: 1, gap: 2 },
-  step: { flexDirection: 'row', gap: space.s3, paddingVertical: space.s1 },
   stepNumber: {
-    width: 24,
-    height: 24,
+    width: STEP_NUMBER,
+    height: STEP_NUMBER,
     borderRadius: radius.pill,
     backgroundColor: colors.raised,
     alignItems: 'center',
     justifyContent: 'center',
+    alignSelf: 'flex-start',
     marginTop: 1,
   },
-  stepText: { flex: 1 },
   connected: { gap: space.s3 },
   scanning: { flexDirection: 'row', alignItems: 'center', gap: space.s3 },
 }));

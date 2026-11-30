@@ -25,15 +25,15 @@ export default function OnboardingStart() {
       </View>
       <View style={styles.actions}>
         <Button label="Create a Circle" onPress={() => router.push('/onboarding/new-circle')} />
-        <Text role="bodySmall" color="text2" align="center">
+        <Text role="footnote" color="text2" align="center">
           You’ll be its owner, add your network and invite others.
         </Text>
-        <Button label="Join with an invite code" variant="ghost" onPress={() => router.push('/onboarding/join')} />
-        <Text role="bodySmall" color="text2" align="center">
+        <Button label="Join with an invite code" variant="tinted" onPress={() => router.push('/onboarding/join')} />
+        <Text role="footnote" color="text2" align="center">
           Someone in the Circle gives you an 8-character code.
         </Text>
       </View>
-      <Button label="Sign out" variant="ghost" onPress={() => void signOut()} />
+      <Button label="Sign out" variant="plain" onPress={() => void signOut()} />
     </FormScreen>
   );
 }
