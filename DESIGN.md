@@ -18,7 +18,7 @@ colors:
     highlight: "#D1D1D6"
     signal-yellow: "#FFD60A"
     on-yellow: "#000000"
-    tint: "#9A6700"
+    tint: "#8A5C00"
     status-green: "#1F7A35"
     status-orange: "#A84300"
     status-red: "#C70012"
@@ -122,7 +122,7 @@ Tokens come in pairs (light / dark). Screens read the active pair with `useTheme
 
 ### Brand
 - **Signal yellow** (`yellow`, #FFD60A in both): the brand and selection. In light, yellow is only ever a **fill** with black (`onYellow`) on it: the filled button, the selected chip, the switch track, your own avatar, the mark.
-- **Tint** (`tint`, amber #9A6700 in light, yellow in dark): tinted text, links, glyphs and lines: plain and tinted buttons, the active tab, "See history", the chart's internet line, the health gauge, the selected map ring, the focused field ring. `Text color="yellow"` draws in `tint` automatically. Amber is 4.9:1 on white and 4.4:1 on #F2F2F7, so tinted text belongs on cards or in semibold where it sits on the ground.
+- **Tint** (`tint`, amber #8A5C00 in light, yellow in dark): tinted text, links, glyphs and lines: plain and tinted buttons, the active tab, "See history", the chart's internet line, the health gauge, the selected map ring, the focused field ring. `Text color="yellow"` draws in `tint` automatically. Amber is 5.8:1 on white, 5.2:1 on #F2F2F7 and 5.4:1 on the tinted yellow fill, so it passes as text on every light surface.
 
 ### Status
 iOS system green, orange and red, in variants that pass 4.5:1 as text on every surface (light: #1F7A35, #A84300, #C70012; dark: #30D158, #FF9F0A, #FF6961, iOS's accessible dark red). Chips put the colour on a tinted fill (`tints.green` and so on). Text on a red fill is `onRed` (white in light, black in dark). Lit lamps have a glow ring (`glows`); unlit lamps are `unlit` with an `unlitRing` rim.

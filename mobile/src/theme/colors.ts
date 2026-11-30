@@ -86,7 +86,7 @@ const light: Palette = {
   thumb: '#FFFFFF',
   yellow: '#FFD60A',
   onYellow: '#000000', // 14.9:1
-  tint: '#9A6700', // 4.9:1 on white
+  tint: '#8A5C00', // 5.8:1 on white, 5.2:1 on the grouped grey, 5.4:1 on the tinted fill
   green: '#1F7A35', // 5.4:1 on white; 4.8:1 in its chip
   orange: '#A84300', // 6.1:1 on white; 5.4:1 in its chip
   red: '#C70012', // 6.1:1 on white; 5.2:1 in its chip
