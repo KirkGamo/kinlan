@@ -1,14 +1,15 @@
 import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { View } from 'react-native';
 
 import { useSites } from '@/api/circles';
 import { openReport, useCreateReport, type Report, type ReportRange } from '@/api/reports';
 import { useCurrentCircle } from '@/api/selection';
-import { Button, Card, FormScreen, Segmented, StatusChip, Text } from '@/components/ui';
+import { Button, GroupedSection, Icon, Loader, Row, StatusChip, Text } from '@/components/ui';
+import { PushedPage } from '@/features/history/pushed-page';
 import { day } from '@/features/overview/model';
 import { haptics } from '@/haptics';
-import { space } from '@/theme';
+import { makeStyles, space, useTheme } from '@/theme';
 
 const RANGES: { key: ReportRange; label: string }[] = [
   { key: '24h', label: '24 hours' },
@@ -27,10 +28,13 @@ const CONTENTS = [
 ];
 
 /**
- * Network report (plan, Section 4.7; required Features 4 and 5): pick a range, make the PDF,
- * open it to save, share or print. Any member can make one.
+ * Network report (plan, Section 4.7; required Features 4 and 5): choose a range from a grouped
+ * list, make the PDF, then open it from the result row to save, share or print. Any member can
+ * make one.
  */
 export default function ReportScreen() {
+  const styles = useStyles();
+  const { colors } = useTheme();
   const { site: siteId } = useLocalSearchParams<{ site: string }>();
   const { circle } = useCurrentCircle();
   const site = useSites(circle?.id).data?.find((s) => s.id === siteId);
@@ -65,50 +69,74 @@ export default function ReportScreen() {
   }
 
   return (
-    <FormScreen>
+    <PushedPage>
       <View style={styles.intro}>
-        <Text role="title1">{site ? `${site.name} report` : 'Network report'}</Text>
-        <Text role="body" color="text2">
-          A PDF to keep, share with your internet provider or print. It covers:
+        <Text role="title1" accessibilityRole="header">
+          {site ? `${site.name} report` : 'Network report'}
         </Text>
-        <View style={styles.list}>
-          {CONTENTS.map((line) => (
-            <Text key={line} role="bodySmall" color="text2">
-              {`·  ${line}`}
-            </Text>
-          ))}
-        </View>
+        <Text role="body" color="text2">
+          A PDF to keep, share with your internet provider or print.
+        </Text>
       </View>
 
-      <Segmented label="Report range" options={RANGES} value={range} onChange={(k) => setRange(k)} />
-      <Button label={made ? 'Make it again' : 'Make the report'} variant={made ? 'ghost' : 'primary'} onPress={make} loading={create.isPending} />
+      <GroupedSection header="It covers">
+        {CONTENTS.map((line) => (
+          <Row key={line} title={line} />
+        ))}
+      </GroupedSection>
+
+      <GroupedSection header="Report range">
+        {RANGES.map((r) => {
+          const on = r.key === range;
+          return (
+            <Row
+              key={r.key}
+              title={r.label}
+              chevron={false}
+              end={on ? <Icon name="checkmark" size={20} color={colors.tint} weight={2.25} /> : undefined}
+              onPress={() => setRange(r.key)}
+              accessibilityLabel={on ? `${r.label}, selected` : r.label}
+            />
+          );
+        })}
+      </GroupedSection>
+
+      <Button
+        label={made ? 'Make it again' : 'Make the PDF'}
+        variant={made ? 'tinted' : 'filled'}
+        onPress={make}
+        loading={create.isPending}
+      />
 
       {create.isError ? (
-        <Text role="body" color="red" accessibilityRole="alert">
+        <Text role="footnote" color="red" accessibilityRole="alert">
           {create.error.message}
         </Text>
       ) : null}
 
       {made ? (
-        <Card>
-          <StatusChip tone="ok" label="Ready" />
-          <Text role="title">{made.filename}</Text>
-          <Text role="bodySmall" color="text2">
-            {`${day(made.range_start)} to ${day(made.range_end)}`}
-          </Text>
-          <Button label="Open the PDF" onPress={() => void open(made)} loading={opening} accessibilityHint="Opens the report in your browser, where you can save, share or print it" />
-          {openError ? (
-            <Text role="bodySmall" color="red" accessibilityRole="alert">
-              {openError}
-            </Text>
-          ) : null}
-        </Card>
+        <GroupedSection header="Your report" footer="Opens in your browser, where you can save, share or print it.">
+          <Row
+            icon="doc"
+            title={made.filename}
+            subtitle={`${day(made.range_start)} to ${day(made.range_end)}`}
+            end={opening ? <Loader label="Opening the PDF" /> : <StatusChip tone="ok" label="Ready" />}
+            onPress={() => void open(made)}
+            disabled={opening}
+            accessibilityLabel={`Open the PDF, ${made.filename}`}
+            accessibilityHint="Opens the report in your browser, where you can save, share or print it"
+          />
+        </GroupedSection>
       ) : null}
-    </FormScreen>
+      {openError ? (
+        <Text role="footnote" color="red" accessibilityRole="alert">
+          {openError}
+        </Text>
+      ) : null}
+    </PushedPage>
   );
 }
 
-const styles = StyleSheet.create({
-  intro: { gap: space.s2 },
-  list: { gap: space.s1, paddingLeft: space.s1 },
-});
+const useStyles = makeStyles(() => ({
+  intro: { gap: space.s2, paddingTop: space.s2 },
+}));
