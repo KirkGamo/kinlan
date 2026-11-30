@@ -90,7 +90,7 @@ export function LightStrip({
           layer && light ? (
             <>
               <StatusChip {...CHIP[light.state]} />
-              <Text role="bodySmall" color="text2">
+              <Text role="footnote" color="text2">
                 {layer.layer}
               </Text>
             </>
@@ -188,7 +188,7 @@ function Lamp({ index, light, onPress }: { index: number; light: Light; onPress:
           </Animated.View>
         )}
       </View>
-      <Text role="silk" color="text2" align="center" numberOfLines={1} fit>
+      <Text role="caption1" color="text2" align="center" numberOfLines={1} fit>
         {layer.name}
       </Text>
       <Text role="labelSmall" color={unlit ? 'text2' : 'text'} align="center" numberOfLines={2} tabular>
@@ -201,10 +201,10 @@ function Lamp({ index, light, onPress }: { index: number; light: Light; onPress:
 const DOT = 22;
 
 const useStyles = makeStyles(({ colors }) => ({
-  strip: { paddingHorizontal: space.s2, paddingVertical: space.s4 },
+  strip: { paddingHorizontal: space.s1, paddingVertical: space.s3 },
   row: { flexDirection: 'row' },
-  lamp: { flex: 1, alignItems: 'center', gap: space.s1, minHeight: 72, paddingHorizontal: 2, borderRadius: radius.row },
-  pressed: { backgroundColor: colors.raised },
+  lamp: { flex: 1, alignItems: 'center', gap: space.s1, minHeight: 72, paddingHorizontal: 2, paddingVertical: space.s1, borderRadius: radius.row, borderCurve: 'continuous' },
+  pressed: { backgroundColor: colors.highlight },
   socket: { width: DOT + 16, height: DOT + 16, alignItems: 'center', justifyContent: 'center', marginBottom: 2 },
   unlit: {
     position: 'absolute',

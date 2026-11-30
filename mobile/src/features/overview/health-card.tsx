@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
 import Animated, {
   Easing,
   useAnimatedProps,
@@ -10,8 +10,10 @@ import Animated, {
 import Svg, { Path } from 'react-native-svg';
 
 import type { Deduction } from '@/api/circles';
-import { Card, decorative, Text } from '@/components/ui';
-import { radius, space, touch, makeStyles, useTheme } from '@/theme';
+import { decorative, Icon, Text } from '@/components/ui';
+import { space, makeStyles, useTheme } from '@/theme';
+
+import { GroupItem, InsetGroup } from './inset-group';
 
 const AnimatedPath = Animated.createAnimatedComponent(Path);
 const ARC = 'M16 62 A40 40 0 0 1 96 62';
@@ -19,8 +21,9 @@ const ARC_LENGTH = 126; // half of a 40-unit circle, rounded up so the end cap i
 const SWEEP_MS = 1_100;
 
 /**
- * Health grade (briefs.md section 1): a yellow gauge whose arc sweeps while the score counts
- * up, the largest reason, and "Why this grade?" expanding every deduction in place.
+ * Health grade (briefs.md section 1) as an inset group: a gauge whose arc sweeps (in tint) while
+ * the score counts up, the largest reason, and a "Why this grade?" row that lists every deduction
+ * as rows in place. The grading scale is the group's footer.
  */
 export function HealthCard({
   score,
@@ -53,7 +56,8 @@ export function HealthCard({
   const arc = useAnimatedProps(() => ({ strokeDashoffset: ARC_LENGTH * (1 - progress.value) }));
 
   return (
-    <Card>
+    <InsetGroup header="Health" footer="A is 90 or more, C is 70–79. Lower means more problems in the last 24 hours.">
+      {/* The scale (server app/health.py GRADES: A 90+, B 80+, C 70+, D 60+, else F) is the footer. */}
       <View style={styles.top}>
         <Svg width={112} height={70} viewBox="0 0 112 70" {...decorative}>
           <Path d={ARC} fill="none" stroke={colors.unlit} strokeWidth={10} strokeLinecap="round" />
@@ -69,74 +73,54 @@ export function HealthCard({
         </Svg>
         <View style={styles.score} accessible accessibilityLabel={`Health ${score} out of 100, grade ${grade}. ${summary}`}>
           <View style={styles.number}>
-            <Text role="display" tabular>
+            <Text role="largeTitle" tabular>
               {String(shown)}
             </Text>
-            <Text role="bodySmall" color="text2" tabular>
+            <Text role="footnote" color="text2" tabular>
               {` / 100 · ${grade}`}
             </Text>
           </View>
-          <Text role="bodySmall" color="text2">
+          <Text role="footnote" color="text2">
             {summary}
           </Text>
         </View>
       </View>
-      {/* The scale (server app/health.py GRADES: A 90+, B 80+, C 70+, D 60+, else F). */}
-      <Text role="bodySmall" color="text2">
-        A is 90 or more, C is 70–79. Lower means more problems in the last 24 hours.
-      </Text>
-      <Pressable
+      <GroupItem
+        title={open ? 'Hide the reasons' : 'Why this grade?'}
+        chevron={false}
+        end={<Icon name={open ? 'chevronUp' : 'chevronDown'} size={16} color={colors.tint} weight={2.4} />}
         onPress={() => setOpen((o) => !o)}
-        accessibilityRole="button"
         accessibilityState={{ expanded: open }}
-        style={({ pressed }) => [styles.why, pressed && styles.pressed]}>
-        <Text role="labelSmall" color="yellow">
-          {open ? 'Hide the reasons' : 'Why this grade?'}
-        </Text>
-      </Pressable>
-      {open ? (
-        <View style={styles.deductions}>
-          {deductions.length === 0 ? (
-            <Row reason="No deductions: every factor is healthy." detail="" points={0} />
-          ) : (
-            deductions.map((d) =>
+      />
+      {open
+        ? deductions.length === 0
+          ? [<GroupItem key="none" title="No deductions: every factor is healthy." end={<Points points={0} />} />]
+          : deductions.map((d) =>
               d.factor === 'devices' && onDevices ? (
-                <Pressable
+                <GroupItem
                   key={d.factor}
+                  title={d.reason}
+                  subtitle="Tap to review them in Devices."
+                  end={<Points points={d.points} />}
                   onPress={onDevices}
-                  accessibilityRole="button"
                   accessibilityLabel={`${d.reason} Minus ${d.points} points.`}
                   accessibilityHint="Opens Devices to review them"
-                  style={({ pressed }) => pressed && styles.pressed}>
-                  <Row reason={d.reason} detail="Tap to review them in Devices." points={d.points} />
-                </Pressable>
+                />
               ) : (
-                <Row key={d.factor} reason={d.reason} detail={d.detail} points={d.points} />
+                <GroupItem key={d.factor} title={d.reason} subtitle={d.detail || undefined} end={<Points points={d.points} />} />
               ),
             )
-          )}
-        </View>
-      ) : null}
-    </Card>
+        : null}
+    </InsetGroup>
   );
 }
 
-function Row({ reason, detail, points }: { reason: string; detail: string; points: number }) {
-  const styles = useStyles();
+/** Points lost, in orange; none, in green, always with the number as the word. */
+function Points({ points }: { points: number }) {
   return (
-    <View style={styles.ded}>
-      <View style={styles.dedText}>
-        <Text role="body">{reason}</Text>
-        {detail ? (
-          <Text role="bodySmall" color="text2">
-            {detail}
-          </Text>
-        ) : null}
-      </View>
-      <Text role="title" color={points ? 'orange' : 'green'} tabular>
-        {points ? `−${points}` : '0'}
-      </Text>
-    </View>
+    <Text role="headline" color={points ? 'orange' : 'green'} tabular>
+      {points ? `−${points}` : '0'}
+    </Text>
   );
 }
 
@@ -158,20 +142,8 @@ function useCountUp(to: number, reduce: boolean, key: string): number {
   return reduce ? to : value;
 }
 
-const useStyles = makeStyles(({ colors }) => ({
-  top: { flexDirection: 'row', alignItems: 'center', gap: space.s4 },
+const useStyles = makeStyles(() => ({
+  top: { flexDirection: 'row', alignItems: 'center', gap: space.s4, padding: space.card },
   score: { flex: 1, gap: 2 },
   number: { flexDirection: 'row', alignItems: 'baseline' },
-  why: { alignSelf: 'flex-start', minHeight: touch.min, justifyContent: 'center', paddingHorizontal: space.s1, borderRadius: radius.pill },
-  pressed: { opacity: 0.7 },
-  deductions: { gap: space.s2 },
-  ded: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: space.s3,
-    backgroundColor: colors.raised,
-    borderRadius: radius.row,
-    padding: space.s4,
-  },
-  dedText: { flex: 1, gap: 2 },
 }));

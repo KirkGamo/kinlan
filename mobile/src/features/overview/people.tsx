@@ -1,27 +1,36 @@
 import { router } from 'expo-router';
-import { Pressable, ScrollView, View } from 'react-native';
+import { View } from 'react-native';
 
 import type { Device, Member } from '@/api/overview';
 import { useMe } from '@/api/session';
-import { Card, Text } from '@/components/ui';
+import { Icon, Text } from '@/components/ui';
 import { Avatar } from '@/features/account/avatar';
-import { radius, size, space, makeStyles } from '@/theme';
+import { makeStyles, radius, size, space, useTheme } from '@/theme';
+
+import { GroupItem, InsetGroup } from './inset-group';
+
+/** Where the hairline starts under an avatar row: past the avatar, at the text. */
+const AVATAR_INSET = space.s4 + size.well + space.s3;
 
 /**
- * Your people (brand.md, people-first devices): a row of member tiles, each with how many of their
- * devices are online (prototype); more than three scroll sideways. Tapping one opens Devices.
- * Avatars never use the status colours.
+ * Your people (brand.md, people-first devices): an inset group with a row per member, their
+ * initials, and how many of their devices are online, then the shared devices. A row opens
+ * Devices. Avatars never use the status colours.
  */
 export function People({
   members,
   devices,
   stale = false,
+  end,
 }: {
   members: Member[];
   devices: Device[];
   stale?: boolean;
+  /** The header's right-hand word ("devices online"). */
+  end?: string;
 }) {
   const styles = useStyles();
+  const { colors } = useTheme();
   const me = useMe();
   const meId = me.data?.id;
   // While the agent is offline, online flags are old: show only how many devices each has.
@@ -32,90 +41,62 @@ export function People({
   const owned = devices.filter((d) => d.owner);
   if (owned.length === 0) {
     return (
-      <Card>
-        <Text role="body" color="text2">
-          No devices belong to anyone here yet. Open a device in Devices and say
-          whose it is.
-        </Text>
-      </Card>
+      <InsetGroup header="Your people" end={end}>
+        <View style={styles.empty}>
+          <Text role="body" color="text2">
+            No devices belong to anyone here yet. Open a device in Devices and say whose it is.
+          </Text>
+        </View>
+      </InsetGroup>
     );
   }
   const shared = devices.filter((d) => !d.owner);
+  const open = () => router.navigate('/devices');
   return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.list}>
+    <InsetGroup header="Your people" end={end} inset={AVATAR_INSET}>
       {members.map((m) => {
         const mine = owned.filter((d) => d.owner?.user_id === m.user_id);
         const sub = mine.length ? count(mine) : 'No devices yet';
-        return <Person key={m.user_id} name={m.display_name} sub={sub} me={m.user_id === meId} />;
+        return (
+          <GroupItem
+            key={m.user_id}
+            title={m.display_name}
+            subtitle={sub}
+            tabular
+            start={<Avatar name={m.display_name} me={m.user_id === meId} size={size.well} />}
+            onPress={open}
+            accessibilityLabel={`${m.display_name}: ${sub}`}
+            accessibilityHint="Opens Devices"
+          />
+        );
       })}
       {shared.length ? (
-        <Person name="Shared" sub={count(shared)} shared />
+        <GroupItem
+          title="Shared"
+          subtitle={count(shared)}
+          tabular
+          start={
+            <View style={styles.shared}>
+              <Icon name="devices" size={20} color={colors.text2} />
+            </View>
+          }
+          onPress={open}
+          accessibilityLabel={`Shared: ${count(shared)}`}
+          accessibilityHint="Opens Devices"
+        />
       ) : null}
-    </ScrollView>
-  );
-}
-
-function Person({
-  name,
-  sub,
-  shared,
-  me,
-}: {
-  name: string;
-  sub: string;
-  shared?: boolean;
-  me?: boolean;
-}) {
-  const styles = useStyles();
-  return (
-    <Pressable
-      onPress={() => router.navigate('/devices')}
-      accessibilityRole="button"
-      accessibilityLabel={`${name}: ${sub}`}
-      accessibilityHint="Opens Devices"
-      style={({ pressed }) => [styles.person, pressed && styles.pressed]}
-    >
-      {shared ? (
-        <View style={[styles.avatar, styles.sharedAvatar]}>
-          <Text role="labelSmall" color="text2">
-            ALL
-          </Text>
-        </View>
-      ) : (
-        <Avatar name={name} me={me} />
-      )}
-      <Text role="title" align="center" numberOfLines={1}>
-        {name}
-      </Text>
-      <Text role="bodySmall" color="text2" align="center" tabular numberOfLines={1}>
-        {sub}
-      </Text>
-    </Pressable>
+    </InsetGroup>
   );
 }
 
 const useStyles = makeStyles(({ colors }) => ({
-  list: { gap: space.item },
-  // Three tiles fill a phone's width (prototype); more scroll sideways.
-  person: {
-    width: 116,
-    alignItems: 'center',
-    gap: space.s1,
-    backgroundColor: colors.card,
-    borderRadius: radius.row,
-    borderCurve: 'continuous',
-    paddingHorizontal: space.s2,
-    paddingTop: space.s4,
-    paddingBottom: space.s3,
-  },
-  pressed: { backgroundColor: colors.raised },
-  avatar: {
+  empty: { paddingHorizontal: space.s4, paddingVertical: space.s3 },
+  shared: {
     width: size.well,
     height: size.well,
     borderRadius: radius.pill,
-    backgroundColor: colors.yellow,
+    backgroundColor: colors.tertiaryFill,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  sharedAvatar: { backgroundColor: colors.raised },
 }));
