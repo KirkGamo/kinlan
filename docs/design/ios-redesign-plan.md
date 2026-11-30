@@ -56,7 +56,7 @@ The user pinned this direction (Nov 30). It replaces the Router-at-Night world r
 **Yellow in two themes:**
 - **Dark:** yellow `#FFD60A`, iOS systemYellow dark.
 - **Light:** yellow fails as text on white, so yellow only ever fills controls, with black labels. Tinted
-  text and links use a darker amber `#9A6700` (about 5:1 on white).
+  text and links use a darker amber `#8A5C00` (5.8:1 on white, 5.2:1 on the grouped grey).
 - **Status colours:** iOS system green, orange and red, in their light and dark variants. Text that
   carries status always passes 4.5:1, and chips use tinted fills.
 
