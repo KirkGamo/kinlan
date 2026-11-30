@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react';
-import { StyleSheet, View, type LayoutChangeEvent } from 'react-native';
+import { View, type LayoutChangeEvent } from 'react-native';
 import Svg, { Line, Rect } from 'react-native-svg';
 
 import type { Latency } from '@/api/overview';
 import { Card, described, Loader, Text } from '@/components/ui';
-import { radius, space, useTheme } from '@/theme';
+import { makeStyles, radius, space, useTheme } from '@/theme';
 
 const H = 72; // bar height at the top of the scale
 
@@ -23,6 +23,7 @@ export function LossBars({
   /** The site's packet-loss alert threshold (Settings → Alerts), in percent. */
   alertPct: number;
 }) {
+  const styles = useStyles();
   const { colors } = useTheme();
   const [width, setWidth] = useState(0);
   const onLayout = (e: LayoutChangeEvent) => setWidth(Math.round(e.nativeEvent.layout.width));
@@ -33,7 +34,7 @@ export function LossBars({
   else if (!model || model.bars.length === 0)
     body = (
       <View style={styles.center}>
-        <Text role="bodySmall" color="text2" align="center">
+        <Text role="footnote" color="text2" align="center">
           No pings in this range yet.
         </Text>
       </View>
@@ -43,8 +44,9 @@ export function LossBars({
       <Svg width={width} height={H + 2} {...described(model.label)}>
         {model.bars.map((b) => (
           <Rect key={b.key} x={b.x} y={H - b.h} width={b.w} height={Math.max(b.h, 1)} rx={Math.min(2, b.w / 2)}
-            fill={b.over ? colors.orange : colors.text2} fillOpacity={b.over ? 1 : b.h ? 0.55 : 0.18} />
+            fill={b.over ? colors.orange : colors.secondaryLabel} fillOpacity={b.over ? 1 : b.h ? 0.55 : 0.18} />
         ))}
+        <Line x1={0} x2={width} y1={H + 1} y2={H + 1} stroke={colors.opaqueSeparator} strokeWidth={1} />
         <Line x1={0} x2={width} y1={model.lineY} y2={model.lineY} stroke={colors.orange} strokeWidth={1} strokeDasharray="4 4" />
       </Svg>
     );
@@ -52,12 +54,12 @@ export function LossBars({
   return (
     <Card>
       <View style={styles.legend}>
-        <Key color={colors.text2} opacity={0.55} label="Lost pings" />
+        <Key color={colors.secondaryLabel} opacity={0.55} label="Lost pings" />
         <Key color={colors.orange} opacity={1} label={`Above your ${alertPct}% alert line`} />
       </View>
       <View onLayout={onLayout}>{body}</View>
       {model && model.bars.length ? (
-        <Text role="bodySmall" color="text2" tabular>
+        <Text role="footnote" color="text2" tabular>
           {model.summary}
         </Text>
       ) : null}
@@ -66,10 +68,11 @@ export function LossBars({
 }
 
 function Key({ color, opacity, label }: { color: string; opacity: number; label: string }) {
+  const styles = useStyles();
   return (
     <View style={styles.key}>
       <View style={[styles.swatch, { backgroundColor: color, opacity }]} />
-      <Text role="labelSmall" color="text2">
+      <Text role="caption1" color="text2">
         {label}
       </Text>
     </View>
@@ -102,9 +105,9 @@ function build(data: Latency, width: number, alertPct: number) {
   return { bars, lineY: H - y(alertPct), summary, label: `Lost pings: ${summary}` };
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles(() => ({
   legend: { flexDirection: 'row', flexWrap: 'wrap', columnGap: space.s4, rowGap: space.s1 },
   key: { flexDirection: 'row', alignItems: 'center', gap: space.s2 },
   swatch: { width: 12, height: 12, borderRadius: radius.small / 2 },
   center: { height: H + 2, alignItems: 'center', justifyContent: 'center', paddingHorizontal: space.s4 },
-});
+}));

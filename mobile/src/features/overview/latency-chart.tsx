@@ -1,16 +1,16 @@
 import { useCallback, useMemo, useState } from 'react';
-import { PanResponder, StyleSheet, View, type GestureResponderEvent, type LayoutChangeEvent } from 'react-native';
+import { PanResponder, View, type GestureResponderEvent, type LayoutChangeEvent } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 import Svg, { Circle, Defs, Line, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
 
 import type { Latency, LatencyPoint } from '@/api/overview';
 import { Card, decorative, described, Loader, Text } from '@/components/ui';
-import { space, useTheme } from '@/theme';
+import { makeStyles, radius, space, useTheme } from '@/theme';
 
 import { clock, day, ms } from './model';
 
 const H = 132; // plot height
-const PAD_TOP = 8;
+const PAD_TOP = 18; // room for the top gridline's label
 
 type Pt = { x: number; t: number; v: number | null };
 
@@ -27,8 +27,9 @@ const start = (iso: string, range: ChartRange) => {
 };
 
 /**
- * Connection over time (briefs.md section 1): internet (yellow, solid, with a fade) and router
- * (grey, dashed) told apart by line style and labels, outages shaded red. Drag across it (or
+ * Connection over time (briefs.md section 1): internet (tint, solid, with a fade) and router
+ * (grey, dashed) told apart by line style and labels, outages shaded red, on hairline gridlines
+ * labelled in ms. Drag across it (or
  * hover on web) for a crosshair and that time's readout. Overview shows 24 hours; Site detail
  * any range.
  */
@@ -43,7 +44,8 @@ export function LatencyChart({
   error?: string;
   range?: ChartRange;
 }) {
-  const { colors } = useTheme();
+  const styles = useStyles();
+  const { colors, dark } = useTheme();
   const [width, setWidth] = useState(0);
   const [at, setAt] = useState<number | null>(null);
 
@@ -74,11 +76,11 @@ export function LatencyChart({
 
   let body;
   if (loading) body = <View style={styles.center}><Loader label="Loading the chart" /></View>;
-  else if (error) body = <View style={styles.center}><Text role="bodySmall" color="red">{error}</Text></View>;
+  else if (error) body = <View style={styles.center}><Text role="footnote" color="red">{error}</Text></View>;
   else if (model && model.empty)
     body = (
       <View style={styles.center}>
-        <Text role="bodySmall" color="text2" align="center">
+        <Text role="footnote" color="text2" align="center">
           {`No measurements in the last ${RANGE_WORDS[range]} yet. The chart fills in as the agent reports.`}
         </Text>
       </View>
@@ -89,33 +91,40 @@ export function LatencyChart({
       <Animated.View entering={FadeIn.duration(600)} {...responder.panHandlers} style={styles.plot}
         // Hover reads the chart on web; touch uses the drag above.
         {...({ onPointerMove: (e: { nativeEvent: { offsetX?: number } }) => e.nativeEvent.offsetX != null && pick(e.nativeEvent.offsetX), onPointerLeave: () => setAt(null) } as object)}>
-        <Svg width={width} height={H + PAD_TOP} {...described(model.label)}>
-          <Defs>
-            <LinearGradient id="fade" x1="0" y1="0" x2="0" y2="1">
-              <Stop offset="0" stopColor={colors.tint} stopOpacity={0.3} />
-              <Stop offset="1" stopColor={colors.tint} stopOpacity={0} />
-            </LinearGradient>
-          </Defs>
-          {model.outages.map((o) => (
-            <Rect key={o.key} x={o.x} y={PAD_TOP} width={Math.max(2, o.w)} height={H} rx={6} fill={o.measured ? colors.red : colors.unlitRing} fillOpacity={o.measured ? 0.14 : 0.16} />
+        <View style={styles.canvas}>
+          <Svg width={width} height={H + PAD_TOP} {...described(model.label)}>
+            <Defs>
+              <LinearGradient id="fade" x1="0" y1="0" x2="0" y2="1">
+                <Stop offset="0" stopColor={colors.tint} stopOpacity={dark ? 0.3 : 0.2} />
+                <Stop offset="1" stopColor={colors.tint} stopOpacity={0} />
+              </LinearGradient>
+            </Defs>
+            {model.outages.map((o) => (
+              <Rect key={o.key} x={o.x} y={PAD_TOP} width={Math.max(2, o.w)} height={H} rx={6} fill={o.measured ? colors.red : colors.unlitRing} fillOpacity={o.measured ? 0.14 : 0.16} />
+            ))}
+            {model.grid.map((g) => (
+              <Line key={g.y} x1={0} x2={width} y1={g.y} y2={g.y} stroke={g.base ? colors.opaqueSeparator : colors.separator} strokeWidth={1} strokeDasharray={g.base ? undefined : '2 4'} />
+            ))}
+            <Path d={model.area} fill="url(#fade)" />
+            <Path d={model.routerPath} fill="none" stroke={colors.text2} strokeWidth={2} strokeDasharray="5 5" strokeLinecap="round" />
+            <Path d={model.internetPath} fill="none" stroke={colors.tint} strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" />
+            {cursor ? (
+              <>
+                <Line x1={cursor.x} x2={cursor.x} y1={PAD_TOP} y2={H + PAD_TOP} stroke={colors.secondaryLabel} strokeWidth={1} />
+                <Circle cx={cursor.x} cy={cursor.internet?.v != null ? model.y(cursor.internet.v) : H + PAD_TOP - 6} r={5} fill={cursor.internet?.v != null ? colors.tint : colors.red} stroke={colors.secondaryGroupedBackground} strokeWidth={2} />
+              </>
+            ) : null}
+          </Svg>
+          {/* The y-axis: each dashed gridline's value, sitting just above it on the right. */}
+          {model.grid.filter((g) => !g.base).map((g) => (
+            <View key={g.y} style={[styles.yLabel, { bottom: H + PAD_TOP - g.y + 2 }]} pointerEvents="none">
+              <Text role="caption1" color="text2" tabular>{`${Math.round(g.v)} ms`}</Text>
+            </View>
           ))}
-          {model.grid.map((y) => (
-            <Line key={y} x1={0} x2={width} y1={y} y2={y} stroke={colors.border} strokeWidth={1} />
-          ))}
-          <Path d={model.area} fill="url(#fade)" />
-          <Path d={model.routerPath} fill="none" stroke={colors.text2} strokeWidth={2} strokeDasharray="5 5" strokeLinecap="round" />
-          <Path d={model.internetPath} fill="none" stroke={colors.tint} strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" />
-          {cursor ? (
-            <>
-              <Line x1={cursor.x} x2={cursor.x} y1={PAD_TOP} y2={H + PAD_TOP} stroke={colors.text} strokeWidth={1} />
-              <Circle cx={cursor.x} cy={cursor.internet?.v != null ? model.y(cursor.internet.v) : H + PAD_TOP - 6} r={5} fill={cursor.internet?.v != null ? colors.tint : colors.red} stroke={colors.bg} strokeWidth={2} />
-            </>
-          ) : null}
-        </Svg>
+        </View>
         <View style={styles.axis}>
-          <Text role="labelSmall" color="text2" tabular>{start(data!.since, range)}</Text>
-          <Text role="labelSmall" color="text2" tabular>{`max ${Math.round(model.max)} ms`}</Text>
-          <Text role="labelSmall" color="text2">now</Text>
+          <Text role="caption1" color="text2" tabular>{start(data!.since, range)}</Text>
+          <Text role="caption1" color="text2">now</Text>
         </View>
       </Animated.View>
     );
@@ -132,7 +141,7 @@ export function LatencyChart({
       </View>
       <View onLayout={onLayout}>{body}</View>
       {data && model && !model.empty ? (
-        <Text role="bodySmall" color="text2" tabular accessibilityLiveRegion="polite">
+        <Text role="footnote" color="text2" tabular accessibilityLiveRegion="polite">
           {cursor ? readoutAt(cursor, range) : readoutAll(data)}
         </Text>
       ) : null}
@@ -142,10 +151,11 @@ export function LatencyChart({
 
 /** A band's legend: a small filled block plus its word, so colour is never the only cue. */
 function Swatch({ color, opacity, label }: { color: string; opacity: number; label: string }) {
+  const styles = useStyles();
   return (
     <View style={styles.legendItem}>
       <View style={[styles.swatch, { backgroundColor: color, opacity }]} />
-      <Text role="labelSmall" color="text2">
+      <Text role="caption1" color="text2">
         {label}
       </Text>
     </View>
@@ -153,13 +163,14 @@ function Swatch({ color, opacity, label }: { color: string; opacity: number; lab
 }
 
 function Legend({ dashed, label }: { dashed: boolean; label: string }) {
+  const styles = useStyles();
   const { colors } = useTheme();
   return (
     <View style={styles.legendItem}>
       <Svg width={18} height={6} {...decorative}>
         <Line x1={0} x2={18} y1={3} y2={3} stroke={dashed ? colors.text2 : colors.tint} strokeWidth={dashed ? 2 : 3} strokeDasharray={dashed ? '4 3' : undefined} />
       </Svg>
-      <Text role="labelSmall" color="text2">{label}</Text>
+      <Text role="caption1" color="text2">{label}</Text>
     </View>
   );
 }
@@ -272,18 +283,25 @@ function build(data: Latency, width: number, range: ChartRange) {
     max,
     y,
     bucketW,
-    grid: [PAD_TOP + H / 2, PAD_TOP + H],
+    // Dashed hairlines at the top of the scale and halfway, a solid baseline at zero.
+    grid: [
+      { y: y(max), v: max, base: false },
+      { y: y(max / 2), v: max / 2, base: false },
+      { y: PAD_TOP + H, v: 0, base: true },
+    ],
     empty: internet.length + router.length === 0,
     tAt: (px: number) => t0 + (px / width) * span,
     label,
   };
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles(() => ({
   legend: { flexDirection: 'row', flexWrap: 'wrap', columnGap: space.s4, rowGap: space.s1 },
-  swatch: { width: 12, height: 12, borderRadius: 3 },
+  swatch: { width: 12, height: 12, borderRadius: radius.small / 2 },
   legendItem: { flexDirection: 'row', alignItems: 'center', gap: space.s2 },
   plot: { gap: space.s1 },
+  canvas: { height: H + PAD_TOP },
+  yLabel: { position: 'absolute', right: 0 },
   axis: { flexDirection: 'row', justifyContent: 'space-between' },
   center: { height: H + PAD_TOP, alignItems: 'center', justifyContent: 'center', paddingHorizontal: space.s4 },
-});
+}));
