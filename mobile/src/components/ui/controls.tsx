@@ -1,7 +1,6 @@
-import { useState } from 'react';
-import { Pressable, TextInput, View, type TextInputProps } from 'react-native';
+import { Pressable, View } from 'react-native';
 
-import { FONT_FAMILY, makeStyles, radius, size, space, touch, type, useTheme } from '@/theme';
+import { makeStyles, radius, size, space, touch, useTheme } from '@/theme';
 
 import { Loader } from './brand';
 import { Icon, type IconName } from './icons';
@@ -62,75 +61,6 @@ export function Button({ label, onPress, variant = 'filled', icon, loading, disa
   );
 }
 
-type FieldProps = Pick<
-  TextInputProps,
-  | 'value'
-  | 'onChangeText'
-  | 'autoComplete'
-  | 'textContentType'
-  | 'keyboardType'
-  | 'autoCapitalize'
-  | 'returnKeyType'
-  | 'autoFocus'
-  | 'onSubmitEditing'
-  | 'placeholder'
-> & {
-  label: string;
-  error?: string | null;
-  hint?: string;
-  secret?: boolean;
-};
-
-/** A labelled text field with an error line and, for passwords, a Show/Hide toggle. */
-export function TextField({ label, error, hint, secret, ...input }: FieldProps) {
-  const styles = useStyles();
-  const { colors } = useTheme();
-  const [focused, setFocused] = useState(false);
-  const [hidden, setHidden] = useState(true);
-  return (
-    <View style={styles.field}>
-      <Text role="footnote" color="text2">
-        {label}
-      </Text>
-      <View style={[styles.box, focused && styles.boxFocused, error ? styles.boxError : null]}>
-        <TextInput
-          {...input}
-          accessibilityLabel={label}
-          accessibilityHint={hint}
-          secureTextEntry={secret && hidden}
-          autoCorrect={false}
-          placeholderTextColor={colors.text2}
-          selectionColor={colors.tint}
-          cursorColor={colors.tint}
-          onFocus={() => setFocused(true)}
-          onBlur={() => setFocused(false)}
-          style={styles.input}
-        />
-        {secret ? (
-          <Pressable
-            onPress={() => setHidden((h) => !h)}
-            accessibilityRole="button"
-            accessibilityLabel={hidden ? 'Show password' : 'Hide password'}
-            style={styles.toggle}>
-            <Text role="subheadline" color="tint">
-              {hidden ? 'Show' : 'Hide'}
-            </Text>
-          </Pressable>
-        ) : null}
-      </View>
-      {error ? (
-        <Text role="footnote" color="red" accessibilityRole="alert">
-          {error}
-        </Text>
-      ) : hint ? (
-        <Text role="footnote" color="text2">
-          {hint}
-        </Text>
-      ) : null}
-    </View>
-  );
-}
-
 const useStyles = makeStyles(({ colors, tints }) => ({
   button: {
     minHeight: Math.max(size.button, touch.min),
@@ -147,29 +77,4 @@ const useStyles = makeStyles(({ colors, tints }) => ({
   destructive: { backgroundColor: tints.red },
   pressed: { opacity: 0.7 },
   disabled: { opacity: 0.4 },
-  field: { gap: space.s2 - 2 },
-  box: {
-    minHeight: touch.min + 2,
-    flexDirection: 'row',
-    alignItems: 'center',
-    // A grey fill reads on the grouped ground, on cards and in sheets alike.
-    backgroundColor: colors.raised,
-    borderRadius: radius.field,
-    borderCurve: 'continuous',
-    borderWidth: 1.5,
-    borderColor: 'transparent',
-    paddingLeft: space.s4,
-  },
-  boxFocused: { borderColor: colors.tint },
-  boxError: { borderColor: colors.red },
-  input: {
-    flex: 1,
-    minHeight: touch.min,
-    color: colors.label,
-    fontFamily: FONT_FAMILY,
-    fontSize: type.body.fontSize,
-    fontWeight: type.body.fontWeight,
-    paddingRight: space.s4,
-  },
-  toggle: { minHeight: touch.min, minWidth: touch.min, paddingHorizontal: space.s4, justifyContent: 'center' },
 }));

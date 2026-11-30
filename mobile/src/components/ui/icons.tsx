@@ -38,6 +38,8 @@ const s = (d: string): Part => ({ d });
 const f = (d: string): Part => ({ d, mode: 'fill' });
 
 const CHECK = 'M5 12.5l4.5 4.5L19 7.5';
+/** The almond of an open eye (Show password); eyeSlash adds the stroke through it. */
+const EYE = 'M2.25 12C4.5 7.75 8 5.5 12 5.5s7.5 2.25 9.75 6.5c-2.25 4.25-5.75 6.5-9.75 6.5s-7.5-2.25-9.75-6.5Z';
 
 export const GLYPHS = {
   // Tabs
@@ -89,6 +91,10 @@ export const GLYPHS = {
   chevronLeft: { outline: [s('M14.75 5.5 8.25 12l6.5 6.5')] },
   plus: { outline: [s('M12 5v14'), s('M5 12h14')] },
   search: { outline: [s(circle(10.5, 10.5, 6.25)), s('M15.25 15.25 20.5 20.5')] },
+  eye: { outline: [s(EYE), s(circle(12, 12, 3.25))] },
+  eyeSlash: { outline: [s(EYE), s(circle(12, 12, 3.25)), s('M4.25 3.75l15.5 16.5')] },
+  // Field errors: a circled exclamation mark beside the message
+  alert: { outline: [s(circle(12, 12, 9.25)), s('M12 7.5v5.25'), s('M12 16.5h.01')] },
   // Features
   layers: { outline: [s('M12 3.5 3 8.25 12 13l9-4.75Z'), s('M3 12.25 12 17l9-4.75'), s('M3 16.25 12 21l9-4.75')] },
   pulse: { outline: [s('M2.75 12h4l2.5-6.25 4.5 12.5 2.5-6.25h5')] },

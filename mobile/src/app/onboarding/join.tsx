@@ -3,8 +3,7 @@ import { useEffect, useState } from 'react';
 
 import { useCircles, useJoinCircle } from '@/api/circles';
 import { selectCircle } from '@/api/selection';
-import { Button, FormScreen, Text } from '@/components/ui';
-import { FieldGroup, GroupedField } from '@/features/onboarding/grouped-fields';
+import { Button, Field, FieldGroup, FormScreen, Text } from '@/components/ui';
 
 export default function JoinScreen() {
   const join = useJoinCircle();
@@ -41,7 +40,7 @@ export default function JoinScreen() {
         expire after 7 days.
       </Text>
       <FieldGroup>
-        <GroupedField
+        <Field
           label="Invite code"
           value={code}
           onChangeText={setCode}

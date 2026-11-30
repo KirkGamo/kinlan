@@ -2,8 +2,7 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 
 import { useCreateCircle } from '@/api/circles';
-import { Button, FormScreen, Text } from '@/components/ui';
-import { FieldGroup, GroupedField } from '@/features/onboarding/grouped-fields';
+import { Button, Field, FieldGroup, FormScreen, Text } from '@/components/ui';
 
 export default function NewCircleScreen() {
   const create = useCreateCircle();
@@ -28,7 +27,7 @@ export default function NewCircleScreen() {
         Name it after the people or the place, so everyone recognises it.
       </Text>
       <FieldGroup>
-        <GroupedField
+        <Field
           label="Circle name"
           value={name}
           onChangeText={setName}

@@ -12,7 +12,7 @@ import {
   type PingTest,
 } from '@/api/devices';
 import type { DeviceType, Member } from '@/api/overview';
-import { Button, Chips, Icon, Loader, Sheet, StatusChip, Text, TextField } from '@/components/ui';
+import { Button, Chips, Field, Icon, Loader, Sheet, StatusChip, Text } from '@/components/ui';
 import { day, ms } from '@/features/overview/model';
 import { haptics } from '@/haptics';
 import { radius, size, space, touch, makeStyles, useTheme } from '@/theme';
@@ -258,8 +258,9 @@ function Body({
           value={`${TYPE_LABEL[d.device_type]} · ${d.custom_name ? 'renamed in KinLAN' : 'the name it reports'}`}
           open={nameOpen}
           onToggle={() => setNameOpen(!nameOpen)}>
-          <TextField
+          <Field
             label="Name"
+            surface="card"
             value={name}
             onChangeText={setName}
             placeholder={d.hostname ?? d.vendor ?? 'Living room TV'}

@@ -2,9 +2,9 @@ import { useState } from 'react';
 
 import { ApiError } from '@/api/client';
 import { useSession } from '@/api/session';
-import { Button, FormScreen, Text } from '@/components/ui';
+import { Button, Field, FieldGroup, FormScreen, Text } from '@/components/ui';
 import { SlowHint } from '@/components/ui/brand';
-import { AuthHeader, FieldGroup, GroupedField, SwitchLink } from '@/features/onboarding/grouped-fields';
+import { AuthHeader, SwitchLink } from '@/features/onboarding/grouped-fields';
 
 type Errors = { name?: string; email?: string; password?: string; form?: string };
 
@@ -48,8 +48,9 @@ export default function SignUpScreen() {
         </Text>
       </AuthHeader>
       <FieldGroup>
-        <GroupedField
+        <Field
           label="Your name"
+          placeholder="First and last name"
           value={name}
           onChangeText={setName}
           error={errors.name}
@@ -58,8 +59,9 @@ export default function SignUpScreen() {
           textContentType="name"
           returnKeyType="next"
         />
-        <GroupedField
+        <Field
           label="Email"
+          placeholder="name@example.com"
           value={email}
           onChangeText={setEmail}
           error={errors.email}
@@ -69,8 +71,9 @@ export default function SignUpScreen() {
           textContentType="emailAddress"
           returnKeyType="next"
         />
-        <GroupedField
+        <Field
           label="Password"
+          placeholder="At least 8 characters"
           value={password}
           onChangeText={setPassword}
           error={errors.password}
