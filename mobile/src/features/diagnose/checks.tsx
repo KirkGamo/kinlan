@@ -118,7 +118,8 @@ export function ChecksSection({
           const row = (
             <Row
               title={name}
-              subtitle={step?.summary || WORD[state]}
+              // While waiting the state sits on the right already; don't repeat it underneath.
+              subtitle={step?.summary || (state === 'waiting' ? undefined : WORD[state])}
               end={<CheckState state={state} muted={muted} />}
               onPress={
                 tappable && step
