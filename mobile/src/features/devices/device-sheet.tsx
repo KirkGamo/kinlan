@@ -12,11 +12,12 @@ import {
   type PingTest,
 } from '@/api/devices';
 import type { DeviceType, Member } from '@/api/overview';
-import { Button, Chips, Facts, Icon, Loader, Sheet, StatusChip, Text, TextField } from '@/components/ui';
+import { Button, Chips, Icon, Loader, Sheet, StatusChip, Text, TextField } from '@/components/ui';
 import { day, ms } from '@/features/overview/model';
 import { haptics } from '@/haptics';
 import { radius, size, space, touch, makeStyles, useTheme } from '@/theme';
 
+import { InsetGroup, SectionHeader } from './device-list';
 import { DEVICE_ICONS, TYPE_LABEL } from './icons';
 import { chip, isPrivateAddress, presence } from './model';
 import { PortCheck, portAdvice } from './port-check';
@@ -24,11 +25,16 @@ import { PortCheck, portAdvice } from './port-check';
 const TYPES = (Object.keys(TYPE_LABEL) as DeviceType[]).map((key) => ({ key, label: TYPE_LABEL[key] }));
 /** Above this text size, two buttons side by side wrap their labels, so they stack. */
 const STACK_ABOVE_FONT_SCALE = 1.15;
+const STACK_BELOW_WIDTH = 400; // two 17-pt labels like "Mark as trusted" don't fit side by side below this
 const SHARED = '__shared';
+/** A ping reply cell. */
+const CELL = 28;
 
 /**
- * Device detail as a bottom sheet (briefs.md section 2): identity, whose it is, and for owners
- * and admins rename, type, trust and a ping test. KinLAN can't block devices, so it never offers to.
+ * Device detail as a bottom sheet (briefs.md section 2). It opens at the medium detent with the
+ * name, status, "Whose is this?" and the main actions; dragged up to large it shows the ping
+ * result, the facts, earlier ping tests, open ports, and name and type. KinLAN can't block
+ * devices, so it never offers to.
  */
 export function DeviceSheet({
   deviceId,
@@ -58,6 +64,7 @@ export function DeviceSheet({
     <Sheet
       open={deviceId != null}
       onClose={onClose}
+      detents={['medium', 'large']}
       title={d?.display_name ?? 'Device'}
       icon={d ? DEVICE_ICONS[d.device_type] : undefined}
       meta={
@@ -66,7 +73,7 @@ export function DeviceSheet({
             <StatusChip tone={st.tone} label={st.label} />
             {here ? <StatusChip tone={here.tone} label={here.label} /> : null}
             {d.trusted ? <StatusChip tone="ok" label="Trusted" /> : null}
-            <Text role="bodySmall" color="text2">
+            <Text role="footnote" color="text2">
               {TYPE_LABEL[d.device_type]}
             </Text>
           </>
@@ -123,7 +130,6 @@ function Body({
   ];
   // No owner means Shared only once someone said so; before that nothing is chosen.
   const whose = d.owner?.user_id ?? (d.owner_set ? SHARED : null);
-  const [portsOpen, setPortsOpen] = useState(d.risky_ports.some((p) => !p.info));
   const [nameOpen, setNameOpen] = useState(false);
   const risky = d.risky_ports.filter((p) => !p.info).length;
   const portsValue = risky
@@ -131,35 +137,16 @@ function Body({
     : d.risky_ports.length
       ? 'Web admin page open'
       : 'None found in the daily check';
+  const portsLoading = partial && d.open_risky_ports > 0;
   const renamed = name.trim() !== (d.custom_name ?? '');
-  const stack = useWindowDimensions().fontScale > STACK_ABOVE_FONT_SCALE; // follows the setting live
+  const win = useWindowDimensions();
+  // Stack when the text is enlarged or the phone is narrow, so neither label wraps; follows live.
+  const stack = win.fontScale > STACK_ABOVE_FONT_SCALE || win.width < STACK_BELOW_WIDTH;
 
   return (
     <>
-      {d.is_agent ? (
-        <Text role="bodySmall" color="text2">
-          This is the agent PC: it runs the KinLAN agent, and every check and ping test starts here.
-        </Text>
-      ) : null}
-      {isPrivateAddress(d.mac) ? (
-        <Text role="bodySmall" color="text2">
-          Private address: this phone or laptop hides its real hardware address, so its maker can’t be named.
-        </Text>
-      ) : null}
-
-      <Facts
-        rows={[
-          ['Manufacturer', d.vendor ?? 'Unknown'],
-          ['IP address', d.ip ?? 'Unknown'],
-          ['Hardware address', d.mac],
-          ['First seen', day(d.first_seen_at)],
-          ['Last seen', d.online && !stale ? 'Now' : day(d.last_seen_at)],
-        ]}
-      />
-
-      <Text role="silk" color="text2">
-        Whose is this?
-      </Text>
+      {/* Medium detent: whose it is and the main actions. */}
+      <SectionHeader title="Whose is this?" />
       {canManage ? (
         <>
           <Chips
@@ -171,23 +158,20 @@ function Body({
             // Saying whose it is reviews it, like Trust: otherwise it stays "New" (server: needs_review).
             onChange={(key) => update.mutate({ owner_user_id: key === SHARED ? null : key, trusted: true }, { onSuccess: haptics.confirm })}
           />
-          {whose == null ? (
-            <Text role="bodySmall" color="text2">
-              Nobody has said yet. Pick a person, or Shared.
-            </Text>
-          ) : null}
+          {whose == null ? <Note>Nobody has said yet. Pick a person, or Shared.</Note> : null}
         </>
       ) : (
-        <Text role="body">{d.owner?.display_name ?? (d.owner_set ? 'Shared' : 'Nobody has said yet')}</Text>
+        <InsetGroup inSheet>
+          <FactRow label="Owner" value={d.owner?.display_name ?? (d.owner_set ? 'Shared' : 'Nobody has said yet')} first />
+        </InsetGroup>
       )}
 
-      {/* The two actions side by side, high enough to reach without scrolling. */}
       {canManage ? (
         <View style={[styles.actions, stack && styles.actionsStacked]}>
           <View style={[styles.action, stack && styles.actionStacked]}>
             <Button
               label={ping.running ? 'Pinging…' : ping.shown ? 'Ping again' : 'Ping test'}
-              variant={d.trusted ? 'primary' : 'ghost'}
+              variant={d.trusted ? 'filled' : 'tinted'}
               onPress={ping.run}
               loading={ping.running}
               disabled={!d.ip || stale}
@@ -205,53 +189,58 @@ function Body({
           ) : null}
         </View>
       ) : null}
-      {canManage && d.trusted ? (
-        <Button
-          label="Stop trusting this device"
-          variant="ghost"
-          loading={update.isPending && update.variables?.trusted === false}
-          onPress={() => update.mutate({ trusted: false })}
-          accessibilityHint="It counts as a new device to review again"
-        />
-      ) : null}
-      {!canManage ? (
-        <Text role="bodySmall" color="text2">
-          Only an owner or admin can ping, trust or change whose this is.
-        </Text>
-      ) : null}
-      {canManage && stale ? (
-        <Text role="bodySmall" color="text2">
-          Ping tests run from the agent, which is offline right now.
-        </Text>
-      ) : null}
+      {!canManage ? <Note>Only an owner or admin can ping, trust or change whose this is.</Note> : null}
+      {canManage && stale ? <Note>Ping tests run from the agent, which is offline right now.</Note> : null}
       {update.isError ? (
-        <Text role="bodySmall" color="red" accessibilityRole="alert">
+        <Text role="footnote" color="red" accessibilityRole="alert">
           {update.error.message}
         </Text>
       ) : null}
 
+      {/* Large detent: the ping result, the facts, history, ports, name and type. */}
       <PingResult d={d} ping={ping} />
+
+      <SectionHeader title="Details" />
+      <InsetGroup inSheet>
+        <FactRow label="IP address" value={d.ip ?? 'Unknown'} first />
+        <FactRow label="Hardware address" value={d.mac} />
+        <FactRow label="Manufacturer" value={d.vendor ?? 'Unknown'} />
+        <FactRow label="First seen" value={day(d.first_seen_at)} />
+        <FactRow label="Last seen" value={d.online && !stale ? 'Now' : day(d.last_seen_at)} />
+      </InsetGroup>
+      {d.is_agent ? <Note>This is the agent PC: it runs the KinLAN agent, and every check and ping test starts here.</Note> : null}
+      {isPrivateAddress(d.mac) ? (
+        <Note>Private address: this phone or laptop hides its real hardware address, so its maker can’t be named.</Note>
+      ) : null}
+
       <PingHistory deviceId={d.id} running={ping.running} />
 
       {canManage || d.risky_ports.length ? (
-        <Fold
-          title="Open ports"
-          value={partial && d.open_risky_ports > 0 ? 'Loading…' : portsValue}
-          open={portsOpen}
-          onToggle={() => setPortsOpen(!portsOpen)}>
-          {partial && d.open_risky_ports > 0 ? (
+        <>
+          <SectionHeader
+            title="Open ports"
+            end={
+              <Text role="footnote" color="text2">
+                {portsLoading ? 'Loading…' : portsValue}
+              </Text>
+            }
+          />
+          {portsLoading ? (
             <Loader label="Loading open ports" />
-          ) : (
-            d.risky_ports.map((p) => (
-              <View key={p.port} style={styles.port}>
-                {/* A web admin page is information, not a warning (server app/ports.py). */}
-                <StatusChip tone={p.info ? 'neutral' : 'new'} label={p.info ? `Web admin page · port ${p.port}` : `${p.service} · port ${p.port}`} />
-                <Text role="body" color="text2">
-                  {portAdvice(p.port, p.service)}
-                </Text>
-              </View>
-            ))
-          )}
+          ) : d.risky_ports.length ? (
+            <InsetGroup inSheet>
+              {d.risky_ports.map((p, i) => (
+                <View key={p.port} style={styles.port}>
+                  {/* A web admin page is information, not a warning (server app/ports.py). */}
+                  <StatusChip tone={p.info ? 'neutral' : 'new'} label={p.info ? `Web admin page · port ${p.port}` : `${p.service} · port ${p.port}`} />
+                  <Text role="subheadline" color="text2">
+                    {portAdvice(p.port, p.service)}
+                  </Text>
+                  {i === 0 ? null : <View style={styles.hairline} />}
+                </View>
+              ))}
+            </InsetGroup>
+          ) : null}
           {canManage ? (
             <PortCheck
               siteId={siteId}
@@ -260,7 +249,7 @@ function Body({
               why={stale ? 'Port checks run from the agent, which is offline right now.' : !d.ip ? 'This device has no known address yet.' : undefined}
             />
           ) : null}
-        </Fold>
+        </>
       ) : null}
 
       {canManage ? (
@@ -280,7 +269,7 @@ function Body({
             hint="Leave empty to use the name the device reports."
           />
           {renamed ? (
-            <Button label="Save name" variant="ghost" loading={update.isPending} onPress={() => update.mutate({ custom_name: name.trim() || null })} />
+            <Button label="Save name" variant="tinted" loading={update.isPending} onPress={() => update.mutate({ custom_name: name.trim() || null })} />
           ) : null}
           <Chips
             label="Device type"
@@ -291,13 +280,52 @@ function Body({
           />
         </Fold>
       ) : null}
+
+      {/* The quiet action, as plain text: trust can be given back, so it isn't destructive. */}
+      {canManage && d.trusted ? (
+        <Button
+          label="Stop trusting this device"
+          variant="plain"
+          loading={update.isPending && update.variables?.trusted === false}
+          onPress={() => update.mutate({ trusted: false })}
+          accessibilityHint="It counts as a new device to review again"
+        />
+      ) : null}
     </>
   );
 }
 
+/** A sentence under a group, in the footer style. */
+function Note({ children }: { children: string }) {
+  const styles = useStyles();
+  return (
+    <View style={styles.note}>
+      <Text role="footnote" color="text2">
+        {children}
+      </Text>
+    </View>
+  );
+}
+
+/** A fact as a grouped row: the label on the left, the value on the right (selectable, tabular). */
+function FactRow({ label, value, first }: { label: string; value: string; first?: boolean }) {
+  const styles = useStyles();
+  return (
+    <View style={styles.fact}>
+      <Text role="body">{label}</Text>
+      <View style={styles.factValue}>
+        <Text role="body" color="text2" align="right" tabular selectable>
+          {value}
+        </Text>
+      </View>
+      {first ? null : <View style={styles.hairline} />}
+    </View>
+  );
+}
+
 /**
- * A section that rarely needs changing, folded to one row with its current value; opens in place.
- * (Critique, #96: the sheet asked for everything at once.)
+ * A section that rarely needs changing, folded to one grouped row with its current value; opens in
+ * place. (Critique, #96: the sheet asked for everything at once.)
  */
 function Fold({
   title,
@@ -316,20 +344,22 @@ function Fold({
   const { colors } = useTheme();
   return (
     <View style={styles.fold}>
-      <Pressable
-        onPress={onToggle}
-        accessibilityRole="button"
-        accessibilityLabel={`${title}: ${value}`}
-        accessibilityState={{ expanded: open }}
-        style={({ pressed }) => [styles.foldHead, pressed && styles.foldPressed]}>
-        <View style={styles.foldText}>
-          <Text role="silk" color="text2">
-            {title}
-          </Text>
-          <Text role="bodySmall">{value}</Text>
-        </View>
-        <Icon name="chevronDown" size={18} color={colors.text2} weight={2.25} style={open ? styles.flip : undefined} />
-      </Pressable>
+      <InsetGroup inSheet>
+        <Pressable
+          onPress={onToggle}
+          accessibilityRole="button"
+          accessibilityLabel={`${title}: ${value}`}
+          accessibilityState={{ expanded: open }}
+          style={({ pressed }) => [styles.foldHead, pressed && styles.foldPressed]}>
+          <View style={styles.foldText}>
+            <Text role="body">{title}</Text>
+            <Text role="footnote" color="text2">
+              {value}
+            </Text>
+          </View>
+          <Icon name="chevronDown" size={16} color={colors.tertiaryLabel} weight={2.25} style={open ? styles.flip : undefined} />
+        </Pressable>
+      </InsetGroup>
       {open ? <View style={styles.foldBody}>{children}</View> : null}
     </View>
   );
@@ -356,48 +386,75 @@ function usePing(d: DeviceDetail, siteId: string) {
   return { run, running, status, result, shown, error: start.isError ? start.error.message : null };
 }
 
-/** The result card: five reply cells, a plain verdict and the numbers; hidden until there is one. */
+/**
+ * The ping test: five reply cells and a plain verdict, then the numbers (average, max, loss) as
+ * grouped rows; hidden until there is one.
+ */
 function PingResult({ d, ping }: { d: DeviceDetail; ping: ReturnType<typeof usePing> }) {
   const styles = useStyles();
   const { running, status, shown, result, error } = ping;
   if (!running && !shown && status !== 'expired' && status !== 'failed' && !error) return null;
+  const when = !running && !result && d.last_ping_test ? day(d.last_ping_test.ts) : null;
   return (
-    <View style={styles.ping}>
-      <Cells sent={shown?.sent ?? PING_COUNT} received={running ? undefined : shown?.received} running={running} />
-      {running ? (
-        <Text role="body" color="text2">{`Sending ${PING_COUNT} pings from the agent…`}</Text>
-      ) : status === 'expired' || status === 'failed' ? (
-        <Text role="body" color="orange">
-          {status === 'expired'
-            ? 'The agent didn’t pick this up. Is the agent PC on?'
-            : 'The ping test didn’t finish. Try again in a moment.'}
-        </Text>
-      ) : shown ? (
-        <>
-          <Text role="title">{verdict(d.display_name, shown)}</Text>
-          <Text role="bodySmall" color="text2" tabular>
-            {`${shown.received} of ${shown.sent} replies · average ${ms(shown.avg_ms)} · max ${ms(shown.max_ms)} · loss ${Math.round(shown.loss_pct ?? 0)}%`}
-            {!result && d.last_ping_test ? ` · ${day(d.last_ping_test.ts)}` : ''}
-          </Text>
-        </>
-      ) : null}
-      {error ? (
-        <Text role="bodySmall" color="red" accessibilityRole="alert">
-          {error}
-        </Text>
-      ) : null}
-    </View>
+    <>
+      <SectionHeader
+        title="Ping test"
+        end={
+          when ? (
+            <Text role="footnote" color="text2" tabular>
+              {when}
+            </Text>
+          ) : undefined
+        }
+      />
+      <InsetGroup inSheet>
+        <View style={styles.ping} accessibilityLiveRegion="polite">
+          <Cells sent={shown?.sent ?? PING_COUNT} received={running ? undefined : shown?.received} running={running} />
+          {running ? (
+            <Text role="body" color="text2">{`Sending ${PING_COUNT} pings from the agent…`}</Text>
+          ) : status === 'expired' || status === 'failed' ? (
+            <Text role="body" color="orange">
+              {status === 'expired'
+                ? 'The agent didn’t pick this up. Is the agent PC on?'
+                : 'The ping test didn’t finish. Try again in a moment.'}
+            </Text>
+          ) : shown ? (
+            <Text role="headline">{verdict(d.display_name, shown)}</Text>
+          ) : null}
+          {error ? (
+            <Text role="footnote" color="red" accessibilityRole="alert">
+              {error}
+            </Text>
+          ) : null}
+        </View>
+        {!running && shown && status !== 'expired' && status !== 'failed' ? (
+          <>
+            <FactRow label="Replies" value={`${shown.received} of ${shown.sent}`} />
+            <FactRow label="Average" value={ms(shown.avg_ms)} />
+            <FactRow label="Max" value={ms(shown.max_ms)} />
+            <FactRow label="Loss" value={`${Math.round(shown.loss_pct ?? 0)}%`} />
+          </>
+        ) : null}
+      </InsetGroup>
+    </>
   );
 }
 
 /** Five reply cells: green for a reply, red for a lost echo, unlit while waiting. */
 function Cells({ sent, received, running }: { sent: number; received: number | undefined; running: boolean }) {
   const styles = useStyles();
+  const { colors } = useTheme();
   return (
     <View style={styles.cells} accessible accessibilityLabel={running ? 'Ping running' : received != null ? `${received} of ${sent} replies` : 'No result yet'}>
       {Array.from({ length: sent }, (_, i) => {
         const state = running || received == null ? 'wait' : i < received ? 'ok' : 'lost';
-        return <View key={i} style={[styles.cell, state === 'ok' && styles.cellOk, state === 'lost' && styles.cellLost]} />;
+        // A glyph in every answered cell, so a reply and a loss differ by more than colour.
+        return (
+          <View key={i} style={[styles.cell, state === 'ok' && styles.cellOk, state === 'lost' && styles.cellLost]}>
+            {state === 'ok' ? <Icon name="checkmark" size={15} color={colors.onGreen} weight={2.75} /> : null}
+            {state === 'lost' ? <Icon name="xmark" size={13} color={colors.onRed} weight={2.75} /> : null}
+          </View>
+        );
       })}
       {running ? <Loader label="Pinging" /> : null}
     </View>
@@ -412,7 +469,7 @@ function verdict(name: string, t: Partial<PingTest>): string {
 
 /**
  * Earlier ping tests (plan, Section 6.2: ping history): the tests before the one shown above,
- * one line each with when, how many replies came back, the average and the loss.
+ * one grouped row each with when, how many replies came back, the average and the loss.
  */
 function PingHistory({ deviceId, running }: { deviceId: string; running: boolean }) {
   const styles = useStyles();
@@ -431,45 +488,79 @@ function PingHistory({ deviceId, running }: { deviceId: string; running: boolean
   const earlier = (tests.data?.pages.flatMap((p) => p.items) ?? []).slice(1);
   if (!earlier.length) return null;
   return (
-    <View style={styles.history}>
-      <Text role="silk" color="text2">
-        Earlier ping tests
-      </Text>
-      {earlier.map((t) => (
-        <View key={t.id} style={styles.historyRow} accessible accessibilityLabel={`${day(t.ts)}: ${t.received} of ${t.sent} replies, average ${ms(t.avg_ms)}, ${Math.round(t.loss_pct)}% lost`}>
-          <Text role="bodySmall" color="text2" tabular>
-            {day(t.ts)}
-          </Text>
-          <Text role="bodySmall" tabular>
-            {`${t.received}/${t.sent} · ${ms(t.avg_ms)} · ${Math.round(t.loss_pct)}% lost`}
-          </Text>
-        </View>
-      ))}
+    <>
+      <SectionHeader title="Earlier ping tests" />
+      <InsetGroup inSheet>
+        {earlier.map((t, i) => (
+          <View
+            key={t.id}
+            style={styles.fact}
+            accessible
+            accessibilityLabel={`${day(t.ts)}: ${t.received} of ${t.sent} replies, average ${ms(t.avg_ms)}, ${Math.round(t.loss_pct)}% lost`}>
+            <Text role="body" tabular>
+              {day(t.ts)}
+            </Text>
+            <View style={styles.factValue}>
+              <Text role="body" color="text2" align="right" tabular>
+                {`${t.received}/${t.sent} · ${ms(t.avg_ms)} · ${Math.round(t.loss_pct)}% lost`}
+              </Text>
+            </View>
+            {i === 0 ? null : <View style={styles.hairline} />}
+          </View>
+        ))}
+      </InsetGroup>
       {tests.hasNextPage ? (
-        <Button label="Show more" variant="ghost" loading={tests.isFetchingNextPage} onPress={() => void tests.fetchNextPage()} />
+        <Button label="Show more" variant="plain" loading={tests.isFetchingNextPage} onPress={() => void tests.fetchNextPage()} />
       ) : null}
-    </View>
+    </>
   );
 }
 
 const useStyles = makeStyles(({ colors }) => ({
-  history: { gap: space.s2 },
-  historyRow: { flexDirection: 'row', justifyContent: 'space-between', gap: space.s3 },
   center: { minHeight: size.loading, alignItems: 'center', justifyContent: 'center' },
-  actions: { flexDirection: 'row', gap: space.s2 },
+  note: { paddingHorizontal: space.s4 },
+  actions: { flexDirection: 'row', gap: space.s2, marginTop: space.s1 },
   actionsStacked: { flexDirection: 'column' },
   action: { flex: 1 },
-  actionStacked: { flex: 0 },
-  ping: { gap: space.s2, backgroundColor: colors.raised, borderRadius: radius.row, padding: space.s4 },
+  // Not `flex: 0`: on the web that collapses each wrapper to zero height and the buttons overlap.
+  actionStacked: { flexGrow: 0, flexShrink: 0, flexBasis: 'auto' },
+  fact: {
+    minHeight: touch.min,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.s4,
+    paddingHorizontal: space.s4,
+    paddingVertical: space.s2 + 2,
+  },
+  factValue: { flex: 1 },
+  hairline: {
+    position: 'absolute',
+    top: 0,
+    left: space.s4,
+    right: 0,
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: colors.separator,
+  },
+  ping: { gap: space.s3, padding: space.s4 },
   cells: { flexDirection: 'row', alignItems: 'center', gap: space.s2 },
-  cell: { width: 28, height: 28, borderRadius: radius.small, backgroundColor: colors.unlit, borderWidth: 1.5, borderColor: colors.unlitRing },
+  cell: {
+    width: CELL,
+    height: CELL,
+    borderRadius: radius.small,
+    borderCurve: 'continuous',
+    backgroundColor: colors.unlit,
+    borderWidth: 1.5,
+    borderColor: colors.unlitRing,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   cellOk: { backgroundColor: colors.green, borderColor: colors.green },
   cellLost: { backgroundColor: colors.red, borderColor: colors.red },
-  port: { gap: space.s2 },
-  fold: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
-  foldHead: { minHeight: touch.min, flexDirection: 'row', alignItems: 'center', gap: space.s3, paddingVertical: space.s2 },
-  foldPressed: { opacity: 0.7 },
-  foldText: { flex: 1, gap: 2 },
-  foldBody: { gap: space.s3, paddingBottom: space.s2 },
+  port: { gap: space.s2, padding: space.s4 },
+  fold: { gap: space.s3, marginTop: space.s4 },
+  foldHead: { minHeight: touch.min, flexDirection: 'row', alignItems: 'center', gap: space.s3, paddingHorizontal: space.s4, paddingVertical: space.s2 + 2 },
+  foldPressed: { backgroundColor: colors.highlight },
+  foldText: { flex: 1, gap: 1 },
+  foldBody: { gap: space.s3 },
   flip: { transform: [{ rotate: '180deg' }] },
 }));

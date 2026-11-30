@@ -1,11 +1,13 @@
 import { useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 
 import type { Device, Member } from '@/api/overview';
 import { useUpdateDevice } from '@/api/devices';
-import { Button, Sheet, StatusChip, Text, TextField } from '@/components/ui';
+import { Button, Icon, Sheet, StatusChip, Text, TextField, type IconName } from '@/components/ui';
 import { haptics } from '@/haptics';
-import { radius, size, space, makeStyles } from '@/theme';
+import { space, touch, makeStyles, useTheme } from '@/theme';
+
+import { InsetGroup } from './device-list';
 
 import { DEVICE_ICONS, TYPE_LABEL } from './icons';
 import { chip } from './model';
@@ -46,7 +48,7 @@ export function DeviceActions({
         d && st ? (
           <>
             <StatusChip tone={st.tone} label={st.label} />
-            <Text role="bodySmall" color="text2">
+            <Text role="footnote" color="text2">
               {TYPE_LABEL[d.device_type]}
             </Text>
           </>
@@ -120,7 +122,7 @@ function Actions({
         />
         <Button label="Save name" onPress={save} loading={update.isPending} />
         {update.isError ? (
-          <Text role="bodySmall" color="red" accessibilityRole="alert">
+          <Text role="footnote" color="red" accessibilityRole="alert">
             {update.error.message}
           </Text>
         ) : null}
@@ -131,34 +133,39 @@ function Actions({
   const canPing = !!d.ip && !stale;
   return (
     <View style={styles.list}>
-      <Action
-        title="Ping test"
-        hint={canPing ? 'Five pings from the agent PC.' : stale ? 'The agent is offline.' : 'No IP address yet.'}
-        disabled={!canPing}
-        onPress={() => onPing(d.id)}
-      />
-      {d.trusted ? null : (
+      <InsetGroup inSheet>
         <Action
-          title="Mark as trusted"
-          hint="It stops counting as a new device to review."
-          onPress={() =>
-            update.mutate(
-              { trusted: true },
-              {
-                onSuccess: () => {
-                  haptics.confirm();
-                  onClose();
-                },
-                onError: haptics.reject,
-              },
-            )
-          }
+          first
+          icon="pulse"
+          title="Ping test"
+          hint={canPing ? 'Five pings from the agent PC.' : stale ? 'The agent is offline.' : 'No IP address yet.'}
+          disabled={!canPing}
+          onPress={() => onPing(d.id)}
         />
-      )}
-      <Action title="Rename" hint="Give it a name everyone recognises." onPress={() => setRenaming(true)} />
-      <Action title="Open details" hint="Whose it is, its addresses and open ports." onPress={() => onOpen(d.id)} />
+        {d.trusted ? null : (
+          <Action
+            icon="checkmark"
+            title="Mark as trusted"
+            hint="It stops counting as a new device to review."
+            onPress={() =>
+              update.mutate(
+                { trusted: true },
+                {
+                  onSuccess: () => {
+                    haptics.confirm();
+                    onClose();
+                  },
+                  onError: haptics.reject,
+                },
+              )
+            }
+          />
+        )}
+        <Action icon="doc" title="Rename" hint="Give it a name everyone recognises." onPress={() => setRenaming(true)} />
+        <Action icon="layers" title="Open details" hint="Whose it is, its addresses and open ports." onPress={() => onOpen(d.id)} />
+      </InsetGroup>
       {update.isError ? (
-        <Text role="bodySmall" color="red" accessibilityRole="alert">
+        <Text role="footnote" color="red" accessibilityRole="alert">
           {update.error.message}
         </Text>
       ) : null}
@@ -166,8 +173,24 @@ function Actions({
   );
 }
 
-function Action({ title, hint, disabled, onPress }: { title: string; hint: string; disabled?: boolean; onPress: () => void }) {
+/** One quick action as a grouped row: a tinted glyph, the action, a line on what it does. */
+function Action({
+  icon,
+  title,
+  hint,
+  disabled,
+  first,
+  onPress,
+}: {
+  icon: IconName;
+  title: string;
+  hint: string;
+  disabled?: boolean;
+  first?: boolean;
+  onPress: () => void;
+}) {
   const styles = useStyles();
+  const { colors } = useTheme();
   return (
     <Pressable
       onPress={onPress}
@@ -177,10 +200,15 @@ function Action({ title, hint, disabled, onPress }: { title: string; hint: strin
       accessibilityHint={hint}
       accessibilityState={{ disabled }}
       style={({ pressed }) => [styles.action, pressed && styles.pressed, disabled && styles.disabled]}>
-      <Text role="title">{title}</Text>
-      <Text role="bodySmall" color="text2">
-        {hint}
-      </Text>
+      <Icon name={icon} size={20} color={colors.tint} weight={1.75} />
+      <View style={styles.text}>
+        <Text role="body">{title}</Text>
+        <Text role="footnote" color="text2">
+          {hint}
+        </Text>
+      </View>
+      <Icon name="chevronRight" size={14} color={colors.tertiaryLabel} weight={2.25} />
+      {first ? null : <View style={styles.hairline} />}
     </Pressable>
   );
 }
@@ -188,15 +216,22 @@ function Action({ title, hint, disabled, onPress }: { title: string; hint: strin
 const useStyles = makeStyles(({ colors }) => ({
   list: { gap: space.s2 },
   action: {
-    minHeight: size.row,
-    justifyContent: 'center',
-    gap: 2,
-    paddingVertical: space.s3,
+    minHeight: touch.min + 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.s3,
+    paddingVertical: space.s2 + 2,
     paddingHorizontal: space.s4,
-    borderRadius: radius.row,
-    borderCurve: 'continuous',
-    backgroundColor: colors.raised,
   },
-  pressed: { opacity: 0.75 },
+  text: { flex: 1, gap: 1 },
+  pressed: { backgroundColor: colors.highlight },
   disabled: { opacity: 0.5 },
+  hairline: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    left: space.s4 + 20 + space.s3,
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: colors.separator,
+  },
 }));
