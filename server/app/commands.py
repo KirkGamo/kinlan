@@ -14,6 +14,7 @@ RUN_TIMEOUT = {  # picked up but no result by then → failed
     "ping_test": timedelta(seconds=30),
     "diagnose": timedelta(seconds=45),
     "port_check": timedelta(seconds=120),
+    "security_check": timedelta(seconds=150),  # the port check plus UPnP, HTTP admin and DNS
 }
 EXPIRED_MESSAGE = "The agent didn't respond. Is the PC on?"
 

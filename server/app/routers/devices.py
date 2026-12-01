@@ -1,7 +1,8 @@
 """Devices: list, detail, edit and ping-test history (Section 4.3; docs/design/briefs.md, 2).
 
-Any member reads; admins and owners rename, set the type or owner, and mark devices trusted.
-Marking a device trusted resolves its open "new device" alert.
+Any member reads and can report a device they don't recognise; admins and owners rename, set the
+type or owner, mark devices trusted, and record that they blocked one on the router. Marking a
+device trusted resolves its open "new device" and "reported" alerts and clears the report.
 """
 
 import uuid
@@ -11,10 +12,11 @@ from typing import Literal
 from fastapi import APIRouter, Query
 from sqlalchemy import case, func, select, tuple_, update
 
-from app import cursors
+from app import alerts, checkup, cursors
 from app.authz import require_device, require_site
 from app.deps import DB, CurrentUser
 from app.device_schemas import (
+    DeviceBlockIn,
     DeviceDetail,
     DeviceList,
     DeviceOut,
@@ -79,7 +81,15 @@ def _agent_names(db: DB, site_id: uuid.UUID) -> set[str]:
     return {n for n in (_short(h) for h in names) if n}
 
 
-def _out(d: Device, owner: User | None, risky: int, agents: set[str] = frozenset()) -> dict:
+def _out(
+    d: Device,
+    owner: User | None,
+    risky: int,
+    agents: set[str] = frozenset(),
+    reporter: str | None = None,
+    site_seen: datetime | None = None,
+    now: datetime | None = None,
+) -> dict:
     return {
         "id": d.id,
         "site_id": d.site_id,
@@ -100,7 +110,18 @@ def _out(d: Device, owner: User | None, risky: int, agents: set[str] = frozenset
         "last_seen_at": d.last_seen_at,
         "open_risky_ports": risky,
         "is_agent": _short(d.hostname) in agents,
+        "reported_by_name": reporter if d.reported_at else None,
+        "reported_at": d.reported_at,
+        "blocked_at": d.blocked_at,
+        "block_state": checkup.block_state(d, site_seen, now or datetime.now(UTC)),
     }
+
+
+def _reporters(db: DB, devices: list[Device]) -> dict[uuid.UUID, str]:
+    ids = {d.reported_by for d in devices if d.reported_by}
+    if not ids:
+        return {}
+    return dict(db.execute(select(User.id, User.display_name).where(User.id.in_(ids))).all())
 
 
 @router.get("/sites/{site_id}/devices", response_model=DeviceList)
@@ -134,7 +155,19 @@ def list_devices(
     rows = db.execute(query).all()
     risky = _risky_counts(db, [d.id for d, _ in rows])
     agents = _agent_names(db, site.id)
-    return DeviceList(items=[DeviceOut(**_out(d, u, risky.get(d.id, 0), agents)) for d, u in rows])
+    names = _reporters(db, [d for d, _ in rows])
+    now = datetime.now(UTC)
+    return DeviceList(
+        items=[
+            DeviceOut(
+                **_out(
+                    d, u, risky.get(d.id, 0), agents, names.get(d.reported_by),
+                    site.last_seen_at, now,
+                )
+            )
+            for d, u in rows
+        ]
+    )
 
 
 def _detail(db: DB, d: Device) -> DeviceDetail:
@@ -149,8 +182,16 @@ def _detail(db: DB, d: Device) -> DeviceDetail:
     last = db.scalars(
         select(PingTest).where(PingTest.device_id == d.id).order_by(PingTest.ts.desc()).limit(1)
     ).first()
+    site = db.get(Site, d.site_id)
     return DeviceDetail(
-        **_out(d, owner, sum(is_risky(p.port) for p in ports), _agent_names(db, d.site_id)),
+        **_out(
+            d,
+            owner,
+            sum(is_risky(p.port) for p in ports),
+            _agent_names(db, d.site_id),
+            _reporters(db, [d]).get(d.reported_by),
+            site.last_seen_at,
+        ),
         risky_ports=[
             PortFindingOut(
                 port=p.port,
@@ -232,11 +273,12 @@ def _review(
     if "trusted" in sent and trusted is not None:
         device.trusted = trusted
         if trusted:  # the person reviewed it: its "someone new joined" alert is done
+            device.reported_by = device.reported_at = None  # and so is any report of it
             db.execute(
                 update(Alert)
                 .where(
                     Alert.site_id == device.site_id,
-                    Alert.type == "new_device",
+                    Alert.type.in_(("new_device", "device_reported")),
                     Alert.subject_ref == str(device.id),
                     Alert.resolved_at.is_(None),
                 )
@@ -244,6 +286,31 @@ def _review(
             )
 
 
+@router.post("/devices/{device_id}/report", response_model=DeviceDetail)
+def report_device(device_id: uuid.UUID, user: CurrentUser, db: DB) -> DeviceDetail:
+    """Report a device you don't recognise. Any member, viewers included. The device is tagged
+    with who reported it and the Circle's owners and admins get one alert; reporting a device
+    that's already reported changes nothing."""
+    device = require_device(db, user, device_id, Role.viewer)
+    if device.reported_at is None:
+        now = datetime.now(UTC)
+        device.reported_by, device.reported_at = user.id, now
+        alerts.device_reported(db, db.get(Site, device.site_id), device, user.display_name, now)
+        db.commit()
+    return _detail(db, device)
+
+
+@router.post("/devices/{device_id}/block", response_model=DeviceDetail)
+def block_device(
+    device_id: uuid.UUID, body: DeviceBlockIn, user: CurrentUser, db: DB
+) -> DeviceDetail:
+    """Record that an admin blocked the device on the router ("I've blocked it"), or Undo.
+    KinLAN doesn't block anything itself: the scans confirm the device is gone (block_state).
+    Owners and admins. Blocking again restarts the confirmation."""
+    device = require_device(db, user, device_id, Role.admin)
+    device.blocked_at = datetime.now(UTC) if body.blocked else None
+    db.commit()
+    return _detail(db, device)
 
 
 @router.get("/devices/{device_id}/ping-tests", response_model=PingTestList)

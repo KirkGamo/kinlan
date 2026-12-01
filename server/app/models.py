@@ -112,6 +112,23 @@ class CommandStatus(enum.StrEnum):
     expired = "expired"
 
 
+class SecurityCheckKind(enum.StrEnum):
+    """A router check the agent runs with the daily port check (Security Checkup)."""
+
+    upnp = "upnp"  # the router answers UPnP (SSDP) searches
+    admin_http = "admin_http"  # the router's settings page is on plain HTTP
+    dns = "dns"  # the system resolver's answers match the trusted resolvers
+
+
+class CheckupKey(enum.StrEnum):
+    """A Security Checkup item that only a person can confirm ("Mark as done")."""
+
+    admin_password = "admin_password"
+    wifi_encryption = "wifi_encryption"
+    wps = "wps"
+    firmware = "firmware"
+
+
 # One type per enum, shared by every column that uses it.
 ROLE = _enum(Role, "role")
 TARGET = _enum(Target, "ping_target")
@@ -267,6 +284,11 @@ class Device(Base):
     first_seen_at: Mapped[datetime] = _ts(default=True)
     last_seen_at: Mapped[datetime] = _ts(default=True)
     online: Mapped[bool] = mapped_column(Boolean, default=True)
+    # A member tapped "I don't recognise this"; cleared when the device is marked trusted.
+    reported_by: Mapped[uuid.UUID | None] = _fk("users.id", nullable=True, ondelete="SET NULL")
+    reported_at: Mapped[datetime | None] = _ts(nullable=True)
+    # An admin said "I've blocked it" on the router; the scans then confirm it's gone.
+    blocked_at: Mapped[datetime | None] = _ts(nullable=True)
 
     __table_args__ = (UniqueConstraint("site_id", "mac", name="uq_devices_site_id_mac"),)
 
@@ -342,6 +364,38 @@ class PortFinding(Base):
     )
 
 
+class SecurityCheck(Base):
+    """The latest result of each router check per site, upserted (Security Checkup)."""
+
+    __tablename__ = "security_checks"
+
+    id: Mapped[uuid.UUID] = _id()
+    site_id: Mapped[uuid.UUID] = _fk("sites.id")
+    kind: Mapped[SecurityCheckKind] = mapped_column(
+        _enum(SecurityCheckKind, "security_check_kind")
+    )
+    ok: Mapped[bool] = mapped_column(Boolean)
+    detail: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    checked_at: Mapped[datetime] = _ts()
+
+    __table_args__ = (
+        UniqueConstraint("site_id", "kind", name="uq_security_checks_site_id_kind"),
+    )
+
+
+class CheckupTick(Base):
+    """A manual Checkup item an owner or admin marked as done; deleted when unticked."""
+
+    __tablename__ = "checkup_ticks"
+
+    site_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("sites.id", ondelete="CASCADE"), primary_key=True
+    )
+    key: Mapped[CheckupKey] = mapped_column(_enum(CheckupKey, "checkup_key"), primary_key=True)
+    ticked_by: Mapped[uuid.UUID | None] = _fk("users.id", nullable=True, ondelete="SET NULL")
+    ticked_at: Mapped[datetime] = _ts(default=True)
+
+
 # ---------------------------------------------------------------- commands, alerts, push, reports
 
 
@@ -350,7 +404,8 @@ class Command(Base):
 
     id: Mapped[uuid.UUID] = _id()
     site_id: Mapped[uuid.UUID] = _fk("sites.id")
-    type: Mapped[str] = mapped_column(String(20))  # scan, ping_test, diagnose, port_check
+    # scan, ping_test, diagnose, port_check, security_check
+    type: Mapped[str] = mapped_column(String(20))
     params: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
     status: Mapped[CommandStatus] = mapped_column(
         _enum(CommandStatus, "command_status"), default=CommandStatus.pending
@@ -368,7 +423,7 @@ class Alert(Base):
 
     id: Mapped[uuid.UUID] = _id()
     site_id: Mapped[uuid.UUID] = _fk("sites.id")
-    type: Mapped[str] = mapped_column(String(40))  # new_device, unreachable, back_online, ...
+    type: Mapped[str] = mapped_column(String(40))  # new_device, device_reported, unreachable, ...
     severity: Mapped[str] = mapped_column(String(10))  # info, warning, critical
     title: Mapped[str] = mapped_column(String(160))
     body: Mapped[str] = mapped_column(Text)

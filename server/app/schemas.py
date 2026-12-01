@@ -246,6 +246,36 @@ class AlertSettingsPatch(BaseModel):
     notify_new_device: bool | None = None
 
 
+class CheckupItem(BaseModel):
+    key: str = Field(
+        description="ports, devices_reviewed, upnp, admin_http, dns, admin_password, "
+        "wifi_encryption, wps, firmware, or reported:{device_id}"
+    )
+    group: Literal["verified", "manual", "device"]
+    status: Literal["done", "attention", "unknown", "stale"]
+    title: str
+    summary: str
+    checked_at: datetime | None = Field(None, description="Verified items: when last checked")
+    ticked_by_name: str | None = Field(None, description="Manual items: who marked it done")
+    ticked_at: datetime | None = None
+    due_at: datetime | None = Field(None, description="Firmware: when it needs ticking again")
+    device_id: uuid.UUID | None = Field(
+        None, description="The reported device, or a device with a risky service open"
+    )
+
+
+class CheckupOut(BaseModel):
+    items: list[CheckupItem]
+    done: int
+    total: int
+    last_checked_at: datetime | None = Field(description="The newest verified check")
+    router_vendor: str | None = Field(description="The router's maker, from its MAC address")
+
+
+class CheckupTickIn(BaseModel):
+    done: bool
+
+
 class ErrorDetail(BaseModel):
     code: str
     message: str

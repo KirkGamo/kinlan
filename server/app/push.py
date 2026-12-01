@@ -22,7 +22,7 @@ import httpx
 from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
-from app.models import Alert, Membership, PushTicket, PushToken, Site
+from app.models import Alert, Membership, PushTicket, PushToken, Role, Site
 
 log = logging.getLogger("kinlan.push")
 
@@ -39,6 +39,7 @@ SWITCH = {
     "unreachable": "push_outages",
     "back_online": "push_outages",
     "new_device": "push_devices",
+    "device_reported": "push_devices",  # like new_device, but only owners and admins can act
     "risky_port": "push_security",
     "high_latency": "push_performance",
     "packet_loss": "push_performance",
@@ -70,7 +71,7 @@ def fetch_receipts(ids: list[str]) -> dict[str, dict[str, Any]]:
 
 def link_for(alert: Alert) -> str:
     """Where tapping the notification goes in the app."""
-    if alert.type in ("new_device", "risky_port") and alert.subject_ref:
+    if alert.type in ("new_device", "device_reported", "risky_port") and alert.subject_ref:
         return f"/devices?device={alert.subject_ref.split(':')[0]}"
     if alert.type == "unreachable":
         # Overview opens with the failing light's sheet; `at` makes each push a new link.
@@ -86,14 +87,15 @@ def recipients(db: Session, alert: Alert) -> list[str]:
     site = db.get(Site, alert.site_id)
     if site is None:
         return []
-    return list(
-        db.scalars(
-            select(PushToken.token)
-            .join(Membership, Membership.user_id == PushToken.user_id)
-            .where(Membership.circle_id == site.circle_id, getattr(Membership, switch).is_(True))
-            .order_by(PushToken.token)
-        )
+    query = (
+        select(PushToken.token)
+        .join(Membership, Membership.user_id == PushToken.user_id)
+        .where(Membership.circle_id == site.circle_id, getattr(Membership, switch).is_(True))
+        .order_by(PushToken.token)
     )
+    if alert.type == "device_reported":  # owners and admins block it; viewers only report
+        query = query.where(Membership.role.in_((Role.owner, Role.admin)))
+    return list(db.scalars(query))
 
 
 def message(alert: Alert, token: str) -> dict[str, Any]:

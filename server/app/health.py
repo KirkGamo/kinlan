@@ -12,6 +12,12 @@ always agree. Every deduction carries a plain-language reason for the app's
 | Outages                                    | 5 each, at most 15                         |
 | Untrusted devices joined after first scan  | 5 each, at most 15                         |
 | Risky open ports                           | 10 each, at most 20                        |
+| DNS answers don't match a trusted resolver | 20                                         |
+| UPnP on at the router                      | 5                                          |
+| Router settings page on plain HTTP         | 3                                          |
+
+The last three come from the agent's router checks (Security Checkup); a result the agent
+hasn't confirmed recently isn't counted.
 """
 
 from __future__ import annotations
@@ -30,11 +36,14 @@ class HealthInputs:
     outages: int = 0
     new_untrusted_devices: int = 0
     risky_ports: int = 0
+    dns_mismatch: bool = False
+    upnp_on: bool = False
+    admin_http: bool = False
 
 
 @dataclass(frozen=True)
 class Deduction:
-    factor: str  # latency, loss, outages, devices, ports
+    factor: str  # latency, loss, outages, devices, ports, dns, upnp, admin_http
     points: int
     reason: str  # plain language, shown first
     detail: str  # the numbers behind it
@@ -115,6 +124,26 @@ def compute(inputs: HealthInputs) -> HealthScore:
             f"{_plural(n, 'risky open port')}, such as remote desktop (RDP), file sharing (SMB), "
             "old unencrypted login (Telnet), file transfer (FTP) or screen sharing (VNC); "
             "10 points each, at most 20."))
+
+    if inputs.dns_mismatch:
+        deductions.append(Deduction(
+            "dns", 20,
+            "Your router's name lookups don't match a trusted resolver: check its DNS settings.",
+            "The answers for one.one.one.one or dns.google weren't those services' own "
+            "addresses, so lookups may be redirected (20 points)."))
+
+    if inputs.upnp_on:
+        deductions.append(Deduction(
+            "upnp", 5, "UPnP is on: turn it off in the router settings.",
+            "The router answered a UPnP search, so any app on the network can open ports to the "
+            "internet without asking (5 points)."))
+
+    if inputs.admin_http:
+        deductions.append(Deduction(
+            "admin_http", 3,
+            "The router's settings page uses plain HTTP: use a strong admin password.",
+            "The settings page answered on port 80 without moving to HTTPS, so its password "
+            "crosses the network unencrypted (3 points)."))
 
     deductions.sort(key=lambda d: d.points, reverse=True)
     score = max(0, 100 - sum(d.points for d in deductions))
