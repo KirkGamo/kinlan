@@ -11,6 +11,7 @@ from fastapi import APIRouter, Response
 from sqlalchemy import delete, func, select
 
 from app import checkup, summary_cache
+from app import device_identity as identity
 from app.authz import require_role, require_site
 from app.deps import DB, CurrentUser
 from app.errors import ApiError
@@ -139,7 +140,10 @@ def health_inputs(db: DB, site_id: uuid.UUID, now: datetime) -> tuple[HealthInpu
     )
     needs_review = db.scalar(
         select(func.count()).where(
-            Device.site_id == site_id, Device.baseline.is_(False), Device.trusted.is_(False)
+            Device.site_id == site_id,
+            Device.baseline.is_(False),
+            Device.trusted.is_(False),
+            identity.current_sql(now),  # older devices are hidden, so they don't count
         )
     )
     risky = db.scalar(
@@ -212,7 +216,9 @@ def _summary(db: DB, site: Site) -> SiteSummary:
     inputs, needs_review = health_inputs(db, site.id, now)
     health = compute(inputs)
     devices_total, devices_online = db.execute(
-        select(func.count(), func.count().filter(Device.online)).where(Device.site_id == site.id)
+        select(func.count(), func.count().filter(Device.online)).where(
+            Device.site_id == site.id, identity.current_sql(now)
+        )
     ).one()
     open_alerts = db.scalar(
         select(func.count()).where(

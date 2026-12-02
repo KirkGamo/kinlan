@@ -24,6 +24,7 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
+from app import device_identity as identity
 from app.agent_schemas import SecurityCheckIn
 from app.models import (
     CheckupKey,
@@ -304,7 +305,11 @@ def build(db: Session, site: Site, now: datetime) -> CheckupOut:
     last_scan, review = db.execute(
         select(
             func.max(Device.last_seen_at),
-            func.count().filter(Device.baseline.is_(False), Device.trusted.is_(False)),
+            func.count().filter(
+                Device.baseline.is_(False),
+                Device.trusted.is_(False),
+                identity.current_sql(now),  # older devices are hidden, so they don't count
+            ),
         ).where(Device.site_id == site.id)
     ).one()
     items.append(_verified(

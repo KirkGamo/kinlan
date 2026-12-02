@@ -1,5 +1,5 @@
 /** The Overview's other reads: the 24-hour latency chart, devices and members (plan, Section 4.3). */
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { api } from './client';
 import type { Role } from './circles';
@@ -67,6 +67,10 @@ export type Device = {
   block_state: BlockState;
   /** The newest ping test, in short (servers before Dec 2026 leave it out). */
   last_ping?: LastPing | null;
+  /** It used other private (randomised) addresses before; KinLAN recognises it by its name. */
+  has_aliases?: boolean;
+  /** Not seen for 30 days (7 for a private address): only in the older devices. */
+  old?: boolean;
 };
 export type LastPing = { ts: string; received: number; loss_pct: number; avg_ms: number | null };
 export type BlockState = 'none' | 'blocking' | 'confirmed' | 'seen_again';
@@ -110,9 +114,14 @@ export function useOutages(siteId: string | undefined) {
 }
 
 export function useDevices(siteId: string | undefined, enabled = true) {
+  const client = useQueryClient();
   return useQuery({
     queryKey: keys.devices(siteId),
-    queryFn: async () => (await api<List<Device>>(`/sites/${siteId}/devices`)).items,
+    queryFn: async () => {
+      const r = await api<List<Device> & { old_count?: number }>(`/sites/${siteId}/devices`);
+      client.setQueryData(keys.olderCount(siteId), r.old_count ?? 0);
+      return r.items;
+    },
     enabled: enabled && !!siteId,
     refetchInterval: 30_000,
   });

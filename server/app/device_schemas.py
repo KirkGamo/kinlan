@@ -60,11 +60,24 @@ class DeviceOut(BaseModel):
     last_ping: LastPing | None = Field(
         None, description="The newest ping test, in short (the detail also has last_ping_test)"
     )
+    has_aliases: bool = Field(
+        False,
+        description="It used other (private) MACs before; KinLAN recognises it by its name",
+    )
+    old: bool = Field(
+        False,
+        description="Not seen for 30 days (7 for a private MAC): hidden unless include_old",
+    )
 
 
 class DeviceList(BaseModel):
     items: list[DeviceOut]
     next_cursor: str | None = None
+    old_count: int = Field(
+        0,
+        description="Older devices on the site (not seen for 30 days, 7 for a private MAC); "
+        "they're in items only with ?include_old=true",
+    )
 
 
 class PortFindingOut(BaseModel):

@@ -10,7 +10,7 @@ import { haptics } from '@/haptics';
 import { makeStyles, radius, space, touch, useTheme } from '@/theme';
 
 import { DeviceIcon } from './icons';
-import { chip, facts, rowLine } from './model';
+import { chip, facts, lastSeenLine, rowLine } from './model';
 
 /** The device tile: a little larger than a Settings tile, since devices are the content here. */
 const TILE = 34;
@@ -25,6 +25,15 @@ const ACTION = 84;
 export function InsetGroup({ children, inSheet }: { children: ReactNode; inSheet?: boolean }) {
   const styles = useStyles();
   return <View style={[styles.group, inSheet && styles.groupInSheet]}>{children}</View>;
+}
+
+/**
+ * One row of an inset group in a virtualized list (Devices): the group is drawn cell by cell,
+ * with the corners on its first and last rows (as Alerts does).
+ */
+export function GroupCell({ first, last, children }: { first: boolean; last: boolean; children: ReactNode }) {
+  const styles = useStyles();
+  return <View style={[styles.group, styles.cell, first && styles.cellFirst, last && styles.cellLast]}>{children}</View>;
 }
 
 /** A section header in the iOS shape: footnote, secondary, with an optional count or control on the right. */
@@ -187,6 +196,7 @@ function RowBody({ d, stale, first, withOwner, picked, onPress, onActions, onPin
   const st = chip(d, stale);
   const canPing = !!d.ip && !stale;
   const live = d.online && !stale;
+  const line = d.old ? lastSeenLine(d) : rowLine(d, withOwner);
   return (
     <Pressable
       onPress={onPress}
@@ -200,7 +210,7 @@ function RowBody({ d, stale, first, withOwner, picked, onPress, onActions, onPin
       }
       accessibilityRole={picked === undefined ? 'button' : 'checkbox'}
       accessibilityState={picked === undefined ? undefined : { checked: picked }}
-      accessibilityLabel={`${d.display_name}, ${st.label}${d.trusted ? ', trusted' : ''}. ${facts(d)}`}
+      accessibilityLabel={`${d.display_name}, ${st.label}${d.trusted ? ', trusted' : ''}. ${d.old ? `${lastSeenLine(d)}. ` : ''}${facts(d)}`}
       accessibilityHint={picked === undefined ? 'Opens the device' : undefined}
       // The same quick actions for TalkBack, where long-press and swipes aren't practical.
       accessibilityActions={
@@ -221,6 +231,7 @@ function RowBody({ d, stale, first, withOwner, picked, onPress, onActions, onPin
         else onPress();
       }}
       style={({ pressed }) => [styles.row, pressed && styles.pressed]}>
+      <View style={[styles.rowInner, d.old && styles.older]}>
       {picked === undefined ? (
         <View style={styles.tile}>
           <DeviceIcon type={d.device_type} size={20} color={live ? colors.tint : colors.text2} />
@@ -237,11 +248,12 @@ function RowBody({ d, stale, first, withOwner, picked, onPress, onActions, onPin
           {d.display_name}
         </Text>
         <Text role="footnote" color="text2" numberOfLines={1} tabular>
-          {rowLine(d, withOwner)}
+          {line}
         </Text>
       </View>
       <StatusChip tone={st.tone} label={st.label} />
       {picked === undefined ? <Icon name="chevronRight" size={14} color={colors.tertiaryLabel} weight={2.25} /> : null}
+      </View>
       {first ? null : <View style={styles.separator} />}
     </Pressable>
   );
@@ -354,6 +366,12 @@ const useStyles = makeStyles(({ colors }) => ({
     paddingVertical: space.s2 + 2,
     backgroundColor: colors.secondaryGroupedBackground,
   },
+  rowInner: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: space.s3 },
+  // Older devices: dimmed, and their second line says when they were last seen.
+  older: { opacity: 0.6 },
+  cell: { borderRadius: 0 },
+  cellFirst: { borderTopLeftRadius: radius.group, borderTopRightRadius: radius.group },
+  cellLast: { borderBottomLeftRadius: radius.group, borderBottomRightRadius: radius.group },
   pressed: { backgroundColor: colors.highlight },
   dim: { opacity: 0.7 },
   tile: {

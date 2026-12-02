@@ -14,6 +14,10 @@ export const keys = {
   site: (siteId: Id) => ['sites', siteId] as const,
   summary: (siteId: Id) => ['sites', siteId, 'summary'] as const,
   devices: (siteId: Id) => ['sites', siteId, 'devices'] as const,
+  /** Older devices (not seen for 30 days, 7 for a private address), loaded on request. */
+  olderDevices: (siteId: Id) => ['sites', siteId, 'devices', 'older'] as const,
+  /** How many older devices the default list left out (the list response's old_count). */
+  olderCount: (siteId: Id) => ['sites', siteId, 'older-count'] as const,
   latency: (siteId: Id, range: string) => ['sites', siteId, 'latency', range] as const,
   outages: (siteId: Id) => ['sites', siteId, 'outages'] as const,
   pingTests: (deviceId: Id) => ['devices', deviceId, 'ping-tests'] as const,

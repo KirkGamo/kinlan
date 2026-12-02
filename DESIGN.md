@@ -249,6 +249,12 @@ Five equal columns in a hero card: a 22-dp lamp (green, orange or red with its g
 ### The network map (signature)
 The router in the middle, the internet above, devices on a ring, the agent's PC at the bottom: circular nodes with a type glyph and a status ring, an orange badge and "New" for new devices. A provider outage breaks the internet link in red dashes. The selected node gets a `tint` ring. A caption says it shows who shares the network, not wiring.
 
+### Devices: one device, older devices, Forget
+- **One device, many addresses:** phones and many laptops use a private address that changes when they reconnect. KinLAN recognises them by their name: an unknown private address whose name matches a device that also uses a private address (and isn't in the same scan) is that device, keeping its name, owner and trust, with no "Someone new joined" alert. Earlier addresses are remembered, so one coming back maps to the same device. Generic names ("android", "iPhone", "esp-…") never match. The sheet says so in a note: "Uses a private address that changes; KinLAN recognises it by its name."
+- **Older devices:** a device not seen for 30 days (7 for a private address) leaves the lists, the map and the counts. The lists end with a plain "Show N older devices" button that loads them under "Older devices", dimmed, their second line "Last seen {date}". Nothing is deleted by itself.
+- **Forget this device:** owners and admins, at the end of the sheet, a destructive button that asks first inline: "KinLAN forgets {name} and its history. If it comes back it shows up as new."
+- The People and Status lists are virtualized (`LargeTitleScreen`'s list mode), each group drawn cell by cell, so swipeable rows don't stop a fling on Android.
+
 ### Loader, avatars, splash
 - **Loader:** five lights blinking in sequence, in `tint` (yellow in dark, amber in light), or in the button's label colour inside a button.
 - **Avatars:** initials on a circle: yellow with black initials for you, a grey fill for everyone else. Never a status colour.

@@ -88,6 +88,10 @@ def edit_devices_and_alerts(c, w, h):
     ]
 
 
+def forget_device(c, w, h):
+    return [c.delete(f"{API}/devices/{w['device']}", headers=h)]
+
+
 def mute_own_alerts(c, w, h):
     """Your own push switches and mutes in the Circle."""
     url = f"{API}/circles/{w['circle']}/notifications"
@@ -133,6 +137,7 @@ MATRIX = [
     ("view the Checkup, report a device", use_checkup, {OWNER, ADMIN, VIEWER}),
     ("tick Checkup items, record a block", fix_checkup, {OWNER, ADMIN}),
     ("rename devices, mark trusted, acknowledge", edit_devices_and_alerts, {OWNER, ADMIN}),
+    ("forget a device", forget_device, {OWNER, ADMIN}),
     ("mute your own alerts", mute_own_alerts, {OWNER, ADMIN, VIEWER}),
     ("create sites, pairing codes, thresholds", manage_sites, {OWNER, ADMIN}),
     ("invite, change roles, remove members", manage_members, {OWNER}),

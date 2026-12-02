@@ -9,10 +9,11 @@ import uuid
 from datetime import UTC, datetime
 from typing import Literal
 
-from fastapi import APIRouter, Query
-from sqlalchemy import case, func, select, tuple_, update
+from fastapi import APIRouter, Query, Response
+from sqlalchemy import case, delete, func, select, tuple_, update
 
 from app import alerts, checkup, cursors
+from app import device_identity as identity
 from app.authz import require_device, require_site
 from app.deps import DB, CurrentUser
 from app.device_schemas import (
@@ -34,6 +35,7 @@ from app.models import (
     Agent,
     Alert,
     Device,
+    DeviceMac,
     Membership,
     PingTest,
     PortFinding,
@@ -90,6 +92,20 @@ def _last_pings(db: DB, device_ids: list[uuid.UUID]) -> dict[uuid.UUID, LastPing
     }
 
 
+def _with_aliases(db: DB, device_ids: list[uuid.UUID]) -> set[uuid.UUID]:
+    """Devices that used other MACs before (their alias history has a MAC that isn't theirs now)."""
+    if not device_ids:
+        return set()
+    return set(
+        db.scalars(
+            select(DeviceMac.device_id)
+            .join(Device, Device.id == DeviceMac.device_id)
+            .where(DeviceMac.device_id.in_(device_ids), DeviceMac.mac != Device.mac)
+            .distinct()
+        )
+    )
+
+
 def _short(name: str | None) -> str | None:
     """`LAPTOP-01.lan` and `laptop-01` are the same machine: compare the bare, lowercased name."""
     return name.split(".")[0].strip().lower() or None if name else None
@@ -109,6 +125,8 @@ def _out(
     risky: int,
     agents: set[str] = frozenset(),
     reporter: str | None = None,
+    aliases: set[uuid.UUID] = frozenset(),
+    now: datetime | None = None,
 ) -> dict:
     return {
         "id": d.id,
@@ -134,6 +152,8 @@ def _out(
         "reported_at": d.reported_at,
         "blocked_at": d.blocked_at,
         "block_state": checkup.block_state(d),
+        "has_aliases": d.id in aliases,
+        "old": identity.is_old(d, now or datetime.now(UTC)),
     }
 
 
@@ -151,14 +171,22 @@ def list_devices(
     db: DB,
     status: Literal["all", "online", "offline", "review"] = "all",
     owner: Literal["any", "me", "shared"] = "any",
+    include_old: bool = False,
 ) -> DeviceList:
-    """Devices on a site: needs-review first, then online, then offline; by name within each."""
+    """Devices on a site: needs-review first, then online, then offline; by name within each.
+
+    Older devices (not seen for 30 days, 7 for a private MAC) are left out and counted in
+    `old_count`; with `include_old=true` they follow the others, flagged `old`."""
     site = require_site(db, user, site_id, Role.viewer)
+    now = datetime.now(UTC)
+    old = identity.old_sql(now)
     query = (
         select(Device, User)
         .outerjoin(User, User.id == Device.owner_user_id)
         .where(Device.site_id == site.id)
     )
+    if not include_old:
+        query = query.where(~old)
     review = (Device.baseline.is_(False)) & (Device.trusted.is_(False))
     if status == "online":
         query = query.where(Device.online.is_(True))
@@ -171,8 +199,13 @@ def list_devices(
     elif owner == "shared":
         query = query.where(Device.owner_user_id.is_(None))
     name = func.lower(func.coalesce(Device.custom_name, Device.hostname, Device.vendor, Device.mac))
-    query = query.order_by(case((review, 0), else_=1), Device.online.desc(), name)
+    query = query.order_by(case((old, 1), else_=0), case((review, 0), else_=1),
+                           Device.online.desc(), name)
     rows = db.execute(query).all()
+    old_count = db.scalar(
+        select(func.count()).where(Device.site_id == site.id, old)
+    )
+    aliases = _with_aliases(db, [d.id for d, _ in rows])
     risky = _risky_counts(db, [d.id for d, _ in rows])
     agents = _agent_names(db, site.id)
     names = _reporters(db, [d for d, _ in rows])
@@ -180,11 +213,12 @@ def list_devices(
     return DeviceList(
         items=[
             DeviceOut(
-                **_out(d, u, risky.get(d.id, 0), agents, names.get(d.reported_by)),
+                **_out(d, u, risky.get(d.id, 0), agents, names.get(d.reported_by), aliases, now),
                 last_ping=pings.get(d.id),
             )
             for d, u in rows
-        ]
+        ],
+        old_count=old_count,
     )
 
 
@@ -207,6 +241,7 @@ def _detail(db: DB, d: Device) -> DeviceDetail:
             sum(is_risky(p.port) for p in ports),
             _agent_names(db, d.site_id),
             _reporters(db, [d]).get(d.reported_by),
+            _with_aliases(db, [d.id]),
         ),
         risky_ports=[
             PortFindingOut(
@@ -247,6 +282,27 @@ def update_device(
     _review(db, device, sent, body.owner_user_id, body.trusted)
     db.commit()
     return _detail(db, device)
+
+
+@router.delete("/devices/{device_id}", status_code=204, response_class=Response)
+def forget_device(device_id: uuid.UUID, user: CurrentUser, db: DB) -> Response:
+    """Forget a device: it, its earlier MACs, ping tests and port findings are deleted and its
+    open alerts resolved. If it comes back, it shows up as new. Admins and owners."""
+    device = require_device(db, user, device_id, Role.admin)
+    ref = str(device.id)
+    db.execute(
+        update(Alert)
+        .where(
+            Alert.site_id == device.site_id,
+            (Alert.subject_ref == ref) | Alert.subject_ref.like(f"{ref}:%"),
+            Alert.resolved_at.is_(None),
+        )
+        .values(resolved_at=datetime.now(UTC))
+    )
+    # Aliases, ping tests and port findings go with it (ON DELETE CASCADE).
+    db.execute(delete(Device).where(Device.id == device.id))
+    db.commit()
+    return Response(status_code=204)
 
 
 @router.post(
