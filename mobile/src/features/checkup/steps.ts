@@ -211,7 +211,7 @@ export const STATUS_CHIP: Record<CheckupStatus, { tone: ChipTone; label: string 
   done: { tone: 'ok', label: 'Done' },
   attention: { tone: 'new', label: 'Needs attention' },
   unknown: { tone: 'neutral', label: 'Not checked yet' },
-  stale: { tone: 'neutral', label: 'Stale' },
+  stale: { tone: 'neutral', label: 'Agent offline' }, // the app's stale wording (Overview's verdict)
 };
 
 export const isStandingKey = (key: string): key is CheckupKey => key in GUIDES;

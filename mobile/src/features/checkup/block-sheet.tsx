@@ -50,7 +50,7 @@ export function BlockSheet({
       open={deviceId != null}
       onClose={onClose}
       detents={['medium', 'large']}
-      title={d ? `Block ${d.display_name}` : 'Block this device'}
+      title={d ? (d.trusted && d.block_state === 'none' ? d.display_name : `Block ${d.display_name}`) : 'Block this device'}
       icon={d ? DEVICE_ICONS[d.device_type] : undefined}
       meta={
         d && (chip || d.reported_by_name) ? (
@@ -80,6 +80,7 @@ export function BlockSheet({
           siteId={siteId}
           mac={d.mac}
           state={d.block_state}
+          trusted={d.trusted}
           canManage={canManage}
           onOpenDevice={onOpenDevice ? () => onOpenDevice(d.id) : undefined}
         />
@@ -93,6 +94,7 @@ function Body({
   siteId,
   mac,
   state,
+  trusted,
   canManage,
   onOpenDevice,
 }: {
@@ -100,17 +102,22 @@ function Body({
   siteId: string;
   mac: string;
   state: BlockState;
+  trusted: boolean;
   canManage: boolean;
   onOpenDevice?: () => void;
 }) {
   const block = useBlockDevice(deviceId, siteId);
   const vendor = useCheckup(siteId, 60_000).data?.router_vendor;
   const tip = makerTip(vendor, 'block');
-  const showSteps = state === 'none' || state === 'seen_again';
+  // A trusted device with no block recorded needs nothing here: no steps, no block actions.
+  const settled = trusted && state === 'none';
+  const showSteps = !settled && (state === 'none' || state === 'seen_again');
 
   return (
     <>
-      {state === 'blocking' ? (
+      {settled ? (
+        <Text role="body">Marked as trusted: someone in this Circle knows whose it is, so there’s nothing to block.</Text>
+      ) : state === 'blocking' ? (
         <Text role="body">
           You said you blocked it on the router. KinLAN is waiting for two scans without it (about 10 minutes) to confirm it’s gone.
         </Text>
@@ -129,12 +136,16 @@ function Body({
         </>
       ) : null}
 
-      <SheetHeader title="Hardware address (MAC)" />
-      <MacRow mac={mac} />
+      {settled ? null : (
+        <>
+          <SheetHeader title="Hardware address (MAC)" />
+          <MacRow mac={mac} />
+        </>
+      )}
       {showSteps && tip ? <MakerTipCard tip={tip} /> : null}
-      {isPrivateAddress(mac) || state === 'seen_again' ? <Note>{BLOCK_PRIVATE_NOTE}</Note> : null}
+      {showSteps && (isPrivateAddress(mac) || state === 'seen_again') ? <Note>{BLOCK_PRIVATE_NOTE}</Note> : null}
 
-      {canManage ? (
+      {settled ? null : canManage ? (
         <>
           {showSteps ? (
             <Button
