@@ -1,18 +1,18 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { Fragment, useEffect, useState } from 'react';
+import { useEffect, useState, type ReactElement } from 'react';
 import { RefreshControl, View } from 'react-native';
 
 import { useSiteSummary, type Circle, type Site } from '@/api/circles';
 import { useDevices, useMembers, type Device, type Member } from '@/api/overview';
 import { selectSite, useTabData } from '@/api/selection';
-import { useReviewDevices } from '@/api/devices';
+import { useOlderCount, useOlderDevices, useReviewDevices } from '@/api/devices';
 import { Button, Card, Chips, ErrorCard, Loader, Screen, SearchField, SegmentedControl, Text } from '@/components/ui';
 import { DeviceMap } from '@/features/devices/device-map';
 import { DeviceActions } from '@/features/devices/device-actions';
 import {
   DeviceRow,
   EmptyState,
-  InsetGroup,
+  GroupCell,
   PersonHeader,
   ReviewBar,
   ReviewHeader,
@@ -36,9 +36,19 @@ const VIEWS: { key: View_; label: string }[] = [
   { key: 'map', label: 'Map' },
 ];
 
+/** One line of the virtualized list: a section's header, a device row, or a section's note. */
+type Item =
+  | { t: 'header'; key: string; group: Group }
+  | { t: 'row'; key: string; group: Group; d: Device; first: boolean; last: boolean }
+  | { t: 'none'; key: string }
+  | { t: 'older'; key: string; d: Device; first: boolean; last: boolean };
+
 /**
  * Devices (briefs.md section 2): "Who's on my network?" People, Status and Map views over the
  * same devices, filter chips, and the device sheet. Every action on the map is also in the lists.
+ * People and Status are virtualized (LargeTitleScreen's list mode), so the swipeable rows sit in
+ * the gesture library's list and a fling scrolls on Android. Older devices (not seen for 30 days,
+ * 7 for a private address) stay out of the lists and the map until "Show N older devices".
  */
 export default function DevicesScreen() {
   const styles = useStyles();
@@ -137,6 +147,9 @@ function Live({ circle, site, sites, canManage }: { circle: Circle; site: Site; 
     if (askedFilter || at) router.setParams({ filter: undefined, at: undefined });
   }, [askedFilter, at]);
   const [refreshing, setRefreshing] = useState(false);
+  const olderCount = useOlderCount(site.id);
+  const [showOlder, setShowOlder] = useState(false);
+  const older = useOlderDevices(site.id, showOlder);
   // Selecting new devices to review together (null: not selecting).
   const [picking, setPicking] = useState<Set<string> | null>(null);
   const review = useReviewDevices(site.id);
@@ -174,14 +187,17 @@ function Live({ circle, site, sites, canManage }: { circle: Circle; site: Site; 
   async function refresh() {
     haptics.tick(); // released past the pull threshold
     setRefreshing(true);
-    await Promise.all([devices.refetch(), members.refetch(), summary.refetch()]);
+    await Promise.all([devices.refetch(), members.refetch(), summary.refetch(), ...(showOlder ? [older.refetch()] : [])]);
     setRefreshing(false);
   }
 
   const searching = query.trim().length > 0;
   const shows = (d: Device) => matches(d, filter) && searchMatches(d, query);
 
-  let body;
+  let body: ReactElement | null = null;
+  const items: Item[] = [];
+  const swipe = canManage && !picking ? { siteId: site.id, members: members.data ?? [] } : undefined;
+  const ready = !devices.isPending && !members.isPending && !devices.isError && !members.isError;
   if (devices.isPending || members.isPending) {
     body = (
       <Card style={styles.center}>
@@ -190,7 +206,7 @@ function Live({ circle, site, sites, canManage }: { circle: Circle; site: Site; 
     );
   } else if (devices.isError || members.isError) {
     body = <ErrorCard message={(devices.error ?? members.error)?.message ?? ''} onRetry={() => void refresh()} />;
-  } else if (list.length === 0) {
+  } else if (list.length === 0 && !olderCount) {
     body = (
       <EmptyState
         icon="devices"
@@ -218,64 +234,126 @@ function Live({ circle, site, sites, canManage }: { circle: Circle; site: Site; 
     const shown = groups
       .map((g) => ({ ...g, items: g.items.filter(shows) }))
       .filter((g) => g.items.length > 0 || (g.person && filter === 'all' && !searching));
-    const swipe = canManage && !picking ? { siteId: site.id, members: members.data ?? [] } : undefined;
-    body = shown.length ? (
-      shown.map((g) => (
-        <Fragment key={g.key}>
-          {g.person ? (
-            <PersonHeader name={g.title} items={g.items} stale={stale} me={g.key === meId} />
-          ) : g.key === 'review' && canManage && g.items.length > 1 ? (
-            <ReviewHeader
-              count={g.items.length}
-              picking={picking}
-              onStart={() => setPicking(new Set())}
-              onCancel={() => setPicking(null)}
-              onAll={() => setPicking(new Set(g.items.map((d) => d.id)))}
-            />
-          ) : (
-            <SectionHeader
-              title={g.title}
-              end={
-                <Text role="footnote" color="text2" tabular>
-                  {String(g.items.length)}
-                </Text>
-              }
-            />
-          )}
-          {g.items.length ? (
-            <InsetGroup>
-              {g.items.map((d, i) => (
-                <DeviceRow
-                  key={d.id}
-                  d={d}
-                  stale={stale}
-                  first={i === 0}
-                  withOwner={view !== 'people'}
-                  picked={picking && g.key === 'review' ? picking.has(d.id) : undefined}
-                  onPress={() => (picking && g.key === 'review' ? toggle(d.id) : open(d.id))}
-                  onActions={canManage && !picking ? (rename) => setActions({ device: d, rename }) : undefined}
-                  onPing={canManage ? () => open(d.id, true) : undefined}
-                  swipe={swipe}
-                />
-              ))}
-            </InsetGroup>
-          ) : (
-            <View style={styles.footnote}>
-              <Text role="footnote" color="text2">
-                No devices yet. Open one and choose them under “Whose is this?”.
-              </Text>
-            </View>
-          )}
-        </Fragment>
-      ))
-    ) : (
-      <EmptyState
-        icon="search"
-        body={searching ? `No devices match “${query.trim()}”.` : 'No devices match this filter.'}>
-        {searching ? <Button label="Clear search" variant="plain" onPress={() => setQuery('')} /> : null}
-      </EmptyState>
-    );
+    for (const g of shown) {
+      items.push({ t: 'header', key: `h-${g.key}`, group: g });
+      if (!g.items.length) items.push({ t: 'none', key: `n-${g.key}` });
+      g.items.forEach((d, i) => items.push({ t: 'row', key: d.id, group: g, d, first: i === 0, last: i === g.items.length - 1 }));
+    }
+    const olderShown = showOlder ? (older.data ?? []).filter(shows) : [];
+    olderShown.forEach((d, i) => items.push({ t: 'older', key: `o-${d.id}`, d, first: i === 0, last: i === olderShown.length - 1 }));
+    if (!shown.length && !olderShown.length && (searching || filter !== 'all')) {
+      body = (
+        <EmptyState icon="search" body={searching ? `No devices match “${query.trim()}”.` : 'No devices match this filter.'}>
+          {searching ? <Button label="Clear search" variant="plain" onPress={() => setQuery('')} /> : null}
+        </EmptyState>
+      );
+    }
   }
+
+  const renderItem = (item: Item) => {
+    if (item.t === 'none') {
+      return (
+        <View style={styles.footnote}>
+          <Text role="footnote" color="text2">
+            No devices yet. Open one and choose them under “Whose is this?”.
+          </Text>
+        </View>
+      );
+    }
+    if (item.t === 'header') {
+      const g = item.group;
+      if (g.person) return <PersonHeader name={g.title} items={g.items} stale={stale} me={g.key === meId} />;
+      if (g.key === 'review' && canManage && g.items.length > 1) {
+        return (
+          <ReviewHeader
+            count={g.items.length}
+            picking={picking}
+            onStart={() => setPicking(new Set())}
+            onCancel={() => setPicking(null)}
+            onAll={() => setPicking(new Set(g.items.map((d) => d.id)))}
+          />
+        );
+      }
+      return (
+        <SectionHeader
+          title={g.title}
+          end={
+            <Text role="footnote" color="text2" tabular>
+              {String(g.items.length)}
+            </Text>
+          }
+        />
+      );
+    }
+    if (item.t === 'older') {
+      const { d } = item;
+      return (
+        <>
+          {item.first ? <SectionHeader title="Older devices" /> : null}
+          <GroupCell first={item.first} last={item.last}>
+            <DeviceRow d={d} stale={stale} first={item.first} withOwner onPress={() => open(d.id)} />
+          </GroupCell>
+        </>
+      );
+    }
+    const { d, group: g } = item;
+    return (
+      <GroupCell first={item.first} last={item.last}>
+        <DeviceRow
+          d={d}
+          stale={stale}
+          first={item.first}
+          withOwner={view !== 'people'}
+          picked={picking && g.key === 'review' ? picking.has(d.id) : undefined}
+          onPress={() => (picking && g.key === 'review' ? toggle(d.id) : open(d.id))}
+          onActions={canManage && !picking ? (rename) => setActions({ device: d, rename }) : undefined}
+          onPing={canManage ? () => open(d.id, true) : undefined}
+          swipe={swipe}
+        />
+      </GroupCell>
+    );
+  };
+
+  // The older devices' row closes the People and Status lists (the map leaves them out).
+  const listed = ready && view !== 'map';
+  const footer = (
+    <>
+      {listed && olderCount > 0 && !showOlder ? (
+        <Button
+          label={`Show ${olderCount} older ${olderCount === 1 ? 'device' : 'devices'}`}
+          variant="plain"
+          onPress={() => {
+            haptics.tick();
+            setShowOlder(true);
+          }}
+          accessibilityHint="Devices not seen for 30 days, or 7 for a private address"
+        />
+      ) : null}
+      {listed && showOlder && older.isPending ? <Loader label="Loading older devices" /> : null}
+      {listed && showOlder && older.isError ? <ErrorCard message={older.error.message} onRetry={() => void older.refetch()} /> : null}
+      {listed && showOlder && older.data ? (
+        <View style={styles.footnote}>
+          <Text role="footnote" color="text2">
+            {older.data.length
+              ? 'Not seen for 30 days, or 7 for a private address. Owners and admins can forget one in its sheet.'
+              : 'No older devices.'}
+          </Text>
+        </View>
+      ) : null}
+      {canManage ? (
+        <>
+          <SectionHeader title="Risky ports" />
+          <Card>
+            <Text role="footnote" color="text2">
+              Checks every device for open file sharing, remote access and unencrypted logins. It runs
+              by itself every night at 3:00.
+            </Text>
+            <PortCheck siteId={site.id} disabled={stale} why={stale ? 'Port checks run from the agent, which is offline right now.' : undefined} />
+          </Card>
+        </>
+      ) : null}
+    </>
+  );
 
   return (
     <Screen
@@ -289,24 +367,19 @@ function Live({ circle, site, sites, canManage }: { circle: Circle; site: Site; 
         setFilter('all');
         setQuery('');
       }}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.tint} colors={[colors.onYellow]} progressBackgroundColor={colors.yellow} />}>
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.tint} colors={[colors.onYellow]} progressBackgroundColor={colors.yellow} />}
+      list={{
+        data: items,
+        renderItem,
+        keyExtractor: (item) => item.key,
+        extraData: [picking, stale, canManage, view, meId],
+        footer,
+      }}>
       <SearchField value={query} onChangeText={setQuery} label="Search devices" placeholder="Name, maker, IP or owner" />
       {stale ? <StaleNote /> : null}
       <SegmentedControl label="Group devices by" options={VIEWS} value={view} onChange={setView} />
       <Chips label="Filter devices" variant="filter" options={FILTERS} value={filter} onChange={setFilter} />
       {body}
-      {canManage ? (
-        <>
-          <SectionHeader title="Risky ports" />
-          <Card>
-            <Text role="footnote" color="text2">
-              Checks every device for open file sharing, remote access and unencrypted logins. It runs
-              by itself every night at 3:00.
-            </Text>
-            <PortCheck siteId={site.id} disabled={stale} why={stale ? 'Port checks run from the agent, which is offline right now.' : undefined} />
-          </Card>
-        </>
-      ) : null}
       <DeviceSheet
         deviceId={selected}
         siteId={site.id}

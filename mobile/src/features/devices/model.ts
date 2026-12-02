@@ -59,3 +59,12 @@ export function ownerName(d: Device): string | null {
 export function rowLine(d: Device, withOwner: boolean): string {
   return [withOwner ? ownerName(d) : null, facts(d), d.trusted ? 'Trusted' : null].filter(Boolean).join(' · ');
 }
+
+/**
+ * Older devices: not seen for 30 days, or 7 for a private address (the address changed, so the
+ * device usually came back as another). Their second line says when they were last seen.
+ */
+export function lastSeenLine(d: Device): string {
+  const when = new Date(d.last_seen_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+  return `Last seen ${when}`;
+}

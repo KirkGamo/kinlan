@@ -5,6 +5,7 @@ import {
   PING_COUNT,
   useCommand,
   useDevice,
+  useForgetDevice,
   usePingTests,
   useStartPing,
   useUpdateDevice,
@@ -92,7 +93,17 @@ export function DeviceSheet({
         </Text>
       ) : !d ? null : (
         // Keyed by device, so switching devices resets the rename field and ping state.
-        <Body key={d.id} d={d} siteId={siteId} members={members} canManage={canManage} stale={stale} startPing={startPing} partial={device.isPlaceholderData} />
+        <Body
+          key={d.id}
+          d={d}
+          siteId={siteId}
+          members={members}
+          canManage={canManage}
+          stale={stale}
+          startPing={startPing}
+          partial={device.isPlaceholderData}
+          onForgotten={onClose}
+        />
       )}
     </Sheet>
   );
@@ -106,6 +117,7 @@ function Body({
   stale,
   startPing,
   partial,
+  onForgotten,
 }: {
   d: DeviceDetail;
   siteId: string;
@@ -115,6 +127,7 @@ function Body({
   startPing: boolean;
   /** Drawn from the list row while the detail loads: ports and the last ping test come later. */
   partial: boolean;
+  onForgotten: () => void;
 }) {
   const styles = useStyles();
   const update = useUpdateDevice(d.id, siteId, members);
@@ -217,6 +230,7 @@ function Body({
       {isPrivateAddress(d.mac) ? (
         <Note>Private address: this phone or laptop hides its real hardware address, so its maker can’t be named.</Note>
       ) : null}
+      {d.has_aliases ? <Note>Uses a private address that changes; KinLAN recognises it by its name.</Note> : null}
 
       <PingHistory deviceId={d.id} running={ping.running} />
 
@@ -297,7 +311,57 @@ function Body({
           accessibilityHint="It counts as a new device to review again"
         />
       ) : null}
+
+      {canManage ? <Forget d={d} siteId={siteId} onForgotten={onForgotten} /> : null}
     </>
+  );
+}
+
+/**
+ * Forget this device (owners and admins): KinLAN deletes it and its history and resolves its
+ * alerts. Destructive, so it asks first, inline (the Settings pattern).
+ */
+function Forget({ d, siteId, onForgotten }: { d: DeviceDetail; siteId: string; onForgotten: () => void }) {
+  const styles = useStyles();
+  const forget = useForgetDevice(d.id, siteId);
+  const [asking, setAsking] = useState(false);
+  if (!asking) {
+    return (
+      <Button
+        label="Forget this device"
+        variant="destructive"
+        onPress={() => {
+          haptics.reject();
+          setAsking(true);
+        }}
+        accessibilityHint="Asks first. KinLAN deletes it and its history"
+      />
+    );
+  }
+  return (
+    <View style={styles.confirm}>
+      <Text role="body">{`KinLAN forgets ${d.display_name} and its history. If it comes back it shows up as new.`}</Text>
+      <Button
+        label="Forget"
+        variant="destructive"
+        loading={forget.isPending}
+        onPress={() =>
+          forget.mutate(undefined, {
+            onSuccess: () => {
+              haptics.confirm();
+              onForgotten();
+            },
+            onError: haptics.reject,
+          })
+        }
+      />
+      <Button label="Keep it" variant="plain" onPress={() => setAsking(false)} />
+      {forget.isError ? (
+        <Text role="footnote" color="red" accessibilityRole="alert">
+          {forget.error.message}
+        </Text>
+      ) : null}
+    </View>
   );
 }
 
@@ -597,6 +661,13 @@ function PingHistory({ deviceId, running }: { deviceId: string; running: boolean
 const useStyles = makeStyles(({ colors }) => ({
   center: { minHeight: size.loading, alignItems: 'center', justifyContent: 'center' },
   note: { paddingHorizontal: space.s4 },
+  confirm: {
+    gap: space.s2,
+    padding: space.s4,
+    backgroundColor: colors.tertiaryGroupedBackground,
+    borderRadius: radius.group,
+    borderCurve: 'continuous',
+  },
   actions: { flexDirection: 'row', gap: space.s2, marginTop: space.s1 },
   actionsStacked: { flexDirection: 'column' },
   action: { flex: 1 },

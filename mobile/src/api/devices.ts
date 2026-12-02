@@ -203,3 +203,46 @@ export function usePingTests(deviceId: string) {
     getNextPageParam: (last) => last.next_cursor ?? undefined,
   });
 }
+
+/**
+ * Older devices (not seen for 30 days, 7 for a private address): left out of the list, counted
+ * by `useOlderCount`, and loaded only when someone asks ("Show N older devices").
+ */
+export function useOlderCount(siteId: string) {
+  return (
+    useQuery({
+      queryKey: keys.olderCount(siteId),
+      queryFn: () => 0, // never runs: the device list fills it in
+      enabled: false,
+    }).data ?? 0
+  );
+}
+
+export function useOlderDevices(siteId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: keys.olderDevices(siteId),
+    queryFn: async () =>
+      (await api<{ items: Device[] }>(`/sites/${siteId}/devices?include_old=true`)).items.filter((d) => d.old),
+    enabled,
+  });
+}
+
+/**
+ * Forget a device (owners and admins): the server deletes it with its history and resolves its
+ * alerts. It leaves the lists at once; then the site (devices, summary, alerts) refreshes.
+ */
+export function useForgetDevice(deviceId: string, siteId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () => api<void>(`/devices/${deviceId}`, { method: 'DELETE' }),
+    onSuccess: () => {
+      const drop = (list: Device[] | undefined) => list?.filter((d) => d.id !== deviceId);
+      client.setQueryData<Device[]>(keys.devices(siteId), drop);
+      client.setQueryData<Device[]>(keys.olderDevices(siteId), drop);
+      client.removeQueries({ queryKey: keys.device(deviceId), exact: true });
+    },
+    onSettled: () => {
+      void client.invalidateQueries({ queryKey: keys.site(siteId) });
+    },
+  });
+}
