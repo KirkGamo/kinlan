@@ -9,7 +9,7 @@ import { Button, Card, ErrorCard, GroupedSection, Loader, Row, StatusChip, Text 
 import { BlockSheet } from '@/features/checkup/block-sheet';
 import { CheckupItemSheet } from '@/features/checkup/item-sheet';
 import { itemMeta, split } from '@/features/checkup/model';
-import { STATUS_CHIP } from '@/features/checkup/steps';
+import { itemTitle, STATUS_CHIP } from '@/features/checkup/steps';
 import { PushedPage } from '@/features/history/pushed-page';
 import { ago, isStale } from '@/features/overview/model';
 import { haptics } from '@/haptics';
@@ -124,11 +124,11 @@ export default function CheckupScreen() {
     return (
       <Row
         key={i.key}
-        title={i.title}
+        title={itemTitle(i)}
         subtitle={subtitle}
         end={<StatusChip tone={chip.tone} label={chip.label} />}
         onPress={() => (i.group === 'device' && i.device_id ? setBlockId(i.device_id) : setOpenKey(i.key))}
-        accessibilityLabel={`${i.title}. ${chip.label}. ${subtitle}`}
+        accessibilityLabel={`${itemTitle(i)}. ${chip.label}. ${subtitle}`}
         accessibilityHint={i.group === 'device' ? 'Opens the steps to block it on your router' : 'Opens what it means and how to fix it'}
       />
     );

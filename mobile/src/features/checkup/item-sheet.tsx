@@ -5,7 +5,7 @@ import { useNow } from '@/hooks/use-now';
 
 import { MakerTipCard, Note, SheetHeader, Steps } from './guide';
 import { itemMeta, shortDate } from './model';
-import { GUIDES, isStandingKey, makerTip, STATUS_CHIP } from './steps';
+import { GUIDES, isStandingKey, itemTitle, makerTip, STATUS_CHIP } from './steps';
 
 /**
  * One Checkup item (plan 2026-12-01, 4.3): what it means in one plain sentence, how it stands now,
@@ -41,7 +41,7 @@ export function CheckupItemSheet({
       open={item != null}
       onClose={onClose}
       detents={['medium', 'large']}
-      title={item?.title ?? 'Checkup'}
+      title={item ? itemTitle(item) : 'Checkup'}
       icon="shield"
       meta={
         item && chip ? (

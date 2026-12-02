@@ -5,7 +5,7 @@ import { Row } from '@/components/ui';
 import { InsetGroup } from '@/features/overview/inset-group';
 
 import { topAttention } from './model';
-import { STATUS_CHIP } from './steps';
+import { itemTitle, STATUS_CHIP } from './steps';
 
 /**
  * Overview's way into the Security Checkup: "Security Checkup · 5 of 9 done" and the first item
@@ -18,7 +18,7 @@ export function CheckupCard({ siteId }: { siteId: string }) {
   // The first open item names what to do next, with its status in words (never colour alone).
   const subtitle = data
     ? top
-      ? `${STATUS_CHIP[top.status].label}: ${top.title}`
+      ? `${STATUS_CHIP[top.status].label}: ${itemTitle(top)}`
       : 'Everything on the list is done.'
     : checkup.isError
       ? 'Couldn’t load it. Open it to try again.'

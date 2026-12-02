@@ -6,7 +6,7 @@
  * KinLAN never changes the router and never blocks a device itself: these steps are for the person
  * to follow on their router's own settings page.
  */
-import type { CheckupKey, CheckupStatus } from '@/api/checkup';
+import type { CheckupItem, CheckupKey, CheckupStatus } from '@/api/checkup';
 import type { ChipTone } from '@/components/ui';
 
 export type Guide = {
@@ -209,9 +209,31 @@ export const TIP_CAVEAT = 'Menu names vary by model and internet provider.';
 /** Each status as a chip: colour, glyph and word (never colour alone). */
 export const STATUS_CHIP: Record<CheckupStatus, { tone: ChipTone; label: string }> = {
   done: { tone: 'ok', label: 'Done' },
-  attention: { tone: 'new', label: 'Needs attention' },
-  unknown: { tone: 'neutral', label: 'Not checked yet' },
+  attention: { tone: 'new', label: 'To do' },
+  unknown: { tone: 'neutral', label: 'Not checked' },
   stale: { tone: 'neutral', label: 'Agent offline' }, // the app's stale wording (Overview's verdict)
 };
 
 export const isStandingKey = (key: string): key is CheckupKey => key in GUIDES;
+
+/**
+ * What to do, for an item that isn't done yet. The server's title states the goal ("UPnP is off"),
+ * which reads as a contradiction next to "To do"; until it's done the row says the fix instead.
+ */
+const FIX_TITLE: Record<CheckupKey, string> = {
+  ports: 'Turn off risky services',
+  devices_reviewed: 'Review new devices',
+  upnp: 'Turn off UPnP',
+  admin_http: 'Protect the router settings page',
+  dns: 'Check the router’s DNS settings',
+  admin_password: 'Change the router’s admin password',
+  wifi_encryption: 'Use WPA2-AES or WPA3 Wi-Fi',
+  wps: 'Turn off WPS',
+  firmware: 'Update the router’s firmware',
+};
+
+/** The row and sheet title: the goal once it's done, the fix until then. */
+export function itemTitle(item: Pick<CheckupItem, 'key' | 'status' | 'title'>): string {
+  if (item.status === 'done' || !isStandingKey(item.key)) return item.title;
+  return FIX_TITLE[item.key];
+}
