@@ -1,17 +1,22 @@
 import { Fragment, useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
-import { Pressable, View } from 'react-native';
+import { AccessibilityInfo, Pressable, View, type HostInstance } from 'react-native';
 import {
   GestureDetector,
+  useExclusiveGestures,
   usePanGesture,
   usePinchGesture,
   useSimultaneousGestures,
   useTapGesture,
 } from 'react-native-gesture-handler';
 import Animated, {
+  cancelAnimation,
+  Easing,
+  useAnimatedProps,
   useAnimatedReaction,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
+  withRepeat,
   withTiming,
 } from 'react-native-reanimated';
 import Svg, { Circle, G, Line, Text as SvgText, TSpan } from 'react-native-svg';
@@ -23,12 +28,20 @@ import { initials } from '@/features/account/avatar';
 import { FONT_FAMILY, makeStyles, motion, touch, useTheme } from '@/theme';
 
 import { DEVICE_ICONS } from '../icons';
+import type { ViewPoint } from './handoff';
 import { GEO, type Box, type MapLayout, type PlacedCluster } from './layout';
 
 /** Zoom range over the fitted map. */
 export const MAX_ZOOM = 3;
-/** How long a node waits for a second tap (a double-tap zooms instead of opening it). */
+/** How long a node waits for a second tap in the card (a double-tap zooms instead of opening it). */
 const TAP_WAIT = 260;
+/** Full screen fits a small map larger than 1:1, up to this. */
+const MAX_FIT = 1.5;
+/** One dash and gap of the "measuring" line, and how long it takes to move along by one. */
+const MEASURE_DASH = 12;
+const MEASURE_MS = 700;
+
+const AnimatedLine = Animated.createAnimatedComponent(Line);
 
 export type LinkStyle = { color: string; width: number; dashed: boolean };
 export type NodeLook = {
@@ -42,6 +55,10 @@ export type NodeLook = {
   /** "{name}, {owner}, {status}" for screen readers. */
   a11y: string;
   selected: boolean;
+  /** A ping test is running: the link is drawn as a moving dashed line. */
+  measuring?: boolean;
+  /** Said beside the link ("measuring…", "12 ms"). */
+  linkText?: string;
 };
 export type ClusterLook = { title: string; me: boolean; selected: boolean; opacity: number; a11y: string };
 export type CentreLook = {
@@ -52,7 +69,16 @@ export type CentreLook = {
   a11y?: string;
   selected?: boolean;
 };
-export type MapViewHandle = { fit: () => void; focus: (box: Box) => void };
+export type MapViewHandle = {
+  fit: () => void;
+  focus: (box: Box) => void;
+  /** Back to the fitted map at once (no animation). */
+  reset: () => void;
+  /** Where the view is now, to carry into another view of the same map. */
+  view: () => ViewPoint;
+  /** Moves the screen reader's focus to a node's button. */
+  focusNode: (id: string) => void;
+};
 
 /** A fitted axis: centred when it's smaller than the view, otherwise kept covering it. */
 function clampAxis(t: number, size: number, view: number): number {
@@ -62,50 +88,66 @@ function clampAxis(t: number, size: number, view: number): number {
 }
 
 /**
- * The map's drawing and gestures. The whole map is scaled to fit the width (zoom 1); pinch zooms
- * to 3x around the fingers, one finger pans once zoomed in (at 1x a finger scrolls the page, and
- * two fingers move the map as part of the pinch), and a double-tap zooms onto the nearest cluster,
- * or back out. Under Reduce Motion, Fit and double-tap jump instead of animating.
+ * The map's drawing and gestures, in a card (`height` left out) or full screen (`height` given).
  *
- * Nodes are drawn in SVG; a transparent button sits over each one, so every device is its own
- * screen-reader button with a touch area of at least 48 dp where neighbours allow.
+ * In the card the whole map is scaled to fit the width (zoom 1); pinch zooms to 3x around the
+ * fingers, one finger pans once zoomed in (at 1x a finger scrolls the page, and two fingers move
+ * the map as part of the pinch), and a double-tap zooms onto the nearest cluster, or back out. A
+ * node's tap waits briefly so a double-tap on it zooms instead.
+ *
+ * Full screen fits both sides, one finger pans at every zoom (nothing scrolls behind it), a tap
+ * on a node opens it at once, and a double-tap zooms only on empty space. Under Reduce Motion,
+ * Fit and double-tap jump instead of animating.
+ *
+ * A single tap on empty space calls `onEmptyTap` (the card opens full screen; full screen closes
+ * the peek). Nodes are drawn in SVG; a transparent button sits over each one, so every device is
+ * its own screen-reader button with a touch area of at least 48 dp where neighbours allow.
  */
 export function MapView({
   ref,
   layout,
   width,
+  height,
   nodes,
   clusters,
   router,
   internet,
   pc,
+  initial,
   onNode,
   onCluster,
+  onEmptyTap,
 }: {
   ref?: Ref<MapViewHandle>;
   layout: MapLayout;
-  /** The view's width; its height follows the fitted map. */
+  /** The view's width. */
   width: number;
+  /** Full screen: the view's height. In the card it follows the fitted map. */
+  height?: number;
   nodes: Record<string, NodeLook>;
   clusters: Record<string, ClusterLook>;
   router: CentreLook;
   internet: CentreLook;
   pc: CentreLook;
+  /** Where to start (read once): the view another map of the same site was showing. */
+  initial?: ViewPoint | null;
   onNode: (id: string) => void;
   onCluster: (key: string) => void;
+  onEmptyTap?: () => void;
 }) {
   const styles = useStyles();
   const { colors } = useTheme();
   const reduce = useReducedMotion();
+  const full = height != null;
   const W = layout.width;
   const H = layout.height;
-  const k0 = Math.min(1, width / W);
+  const k0 = full ? Math.min(MAX_FIT, width / W, height / H) : Math.min(1, width / W);
   const vw = width;
-  const vh = Math.ceil(H * k0);
+  const vh = full ? height : Math.ceil(H * k0);
 
   const z = useSharedValue(1);
   const tx = useSharedValue(clampAxis(0, W * k0, vw));
-  const ty = useSharedValue(0);
+  const ty = useSharedValue(clampAxis(0, H * k0, vh));
   // Where a gesture started.
   const sz = useSharedValue(1);
   const sx = useSharedValue(0);
@@ -123,24 +165,34 @@ export function MapView({
     },
   );
 
-  // A new size (a device joined, the phone turned): back to the fitted map.
+  const place = (nz: number, cx: number, cy: number) => {
+    'worklet';
+    const k = k0 * nz;
+    z.set(nz);
+    tx.set(clampAxis(vw / 2 - k * cx, k * W, vw));
+    ty.set(clampAxis(vh / 2 - k * cy, k * H, vh));
+  };
+
+  // The first layout starts where `initial` says; a new size after that (a device joined, the
+  // phone turned) goes back to the fitted map.
+  const start = useRef(initial ?? null);
   useEffect(() => {
-    z.set(1);
-    tx.set(clampAxis(0, W * k0, vw));
-    ty.set(0);
-  }, [W, H, k0, vw, z, tx, ty]);
+    const v = start.current;
+    start.current = null;
+    if (v) place(Math.min(MAX_ZOOM, Math.max(1, v.zoom)), v.cx, v.cy);
+    else place(1, W / 2, H / 2);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `place` reads these same values
+  }, [W, H, k0, vw, vh]);
 
   const go = (nz: number, cx: number, cy: number) => {
     'worklet';
+    if (reduce) {
+      place(nz, cx, cy);
+      return;
+    }
     const k = k0 * nz;
     const x = clampAxis(vw / 2 - k * cx, k * W, vw);
     const y = clampAxis(vh / 2 - k * cy, k * H, vh);
-    if (reduce) {
-      z.set(nz);
-      tx.set(x);
-      ty.set(y);
-      return;
-    }
     const cfg = { duration: motion.screen, easing: motion.easing.standard };
     z.set(withTiming(nz, cfg));
     tx.set(withTiming(x, cfg));
@@ -151,9 +203,30 @@ export function MapView({
     const fit = Math.min(vw / ((b.x1 - b.x0) * k0), vh / ((b.y1 - b.y0) * k0));
     go(Math.min(MAX_ZOOM, Math.max(1, fit)), (b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2);
   };
-  useImperativeHandle(ref, () => ({ fit: () => go(1, W / 2, H / 2), focus }));
 
-  // A node's tap waits briefly, so a double-tap on it zooms rather than opening its sheet.
+  // The buttons over the nodes, so the screen reader's focus can come back to one.
+  const hitRefs = useRef(new Map<string, HostInstance>());
+  const hitRef = (id: string) => (v: HostInstance | null) => {
+    if (v) hitRefs.current.set(id, v);
+    else hitRefs.current.delete(id);
+  };
+
+  useImperativeHandle(ref, () => ({
+    fit: () => go(1, W / 2, H / 2),
+    focus,
+    reset: () => place(1, W / 2, H / 2),
+    view: () => {
+      const k = k0 * z.get();
+      return { zoom: z.get(), cx: (vw / 2 - tx.get()) / k, cy: (vh / 2 - ty.get()) / k };
+    },
+    focusNode: (id: string) => {
+      const v = hitRefs.current.get(id);
+      if (v) AccessibilityInfo.sendAccessibilityEvent(v, 'focus');
+    },
+  }));
+
+  // In the card a node's tap waits briefly, so a double-tap on it zooms rather than opening its
+  // sheet. Full screen opens it at once.
   const pending = useRef<ReturnType<typeof setTimeout> | null>(null);
   const cancelPending = () => {
     if (pending.current) clearTimeout(pending.current);
@@ -161,12 +234,44 @@ export function MapView({
   };
   const later = (fn: () => void) => {
     cancelPending();
+    if (full) {
+      fn();
+      return;
+    }
     pending.current = setTimeout(() => {
       pending.current = null;
       fn();
     }, TAP_WAIT);
   };
   useEffect(() => cancelPending, []);
+
+  // Everything with a button, for telling a tap on a node from a tap on empty space.
+  const hx: number[] = [];
+  const hy: number[] = [];
+  const hr: number[] = [];
+  const hit = (x: number, y: number, r: number) => {
+    hx.push(x);
+    hy.push(y);
+    hr.push(r);
+  };
+  for (const n of layout.nodes) hit(n.x, n.y, GEO.node + 4);
+  for (const c of layout.clusters) hit(c.x, c.y, GEO.avatar + 4);
+  if (layout.router.id) hit(layout.router.x, layout.router.y, GEO.router + 4);
+  if (layout.pc.id) hit(layout.pc.x, layout.pc.y, GEO.node + 4);
+  const onSomething = (x: number, y: number) => {
+    'worklet';
+    const k = k0 * z.get();
+    const wx = (x - tx.get()) / k;
+    const wy = (y - ty.get()) / k;
+    const least = touch.min / 2 / k;
+    for (let i = 0; i < hx.length; i++) {
+      const r = Math.max(hr[i], least);
+      const dx = wx - hx[i];
+      const dy = wy - hy[i];
+      if (dx * dx + dy * dy <= r * r) return true;
+    }
+    return false;
+  };
 
   const boxes = layout.clusters.map((c) => c.box);
   const pinch = usePinchGesture({
@@ -197,7 +302,7 @@ export function MapView({
     },
   });
   const pan = usePanGesture({
-    enabled: zoom > 1,
+    enabled: full || zoom > 1,
     maxPointers: 1,
     onActivate: () => {
       'worklet';
@@ -214,9 +319,11 @@ export function MapView({
   });
   const doubleTap = useTapGesture({
     numberOfTaps: 2,
+    cancelsJSResponder: false,
     onActivate: (e) => {
       'worklet';
-      scheduleOnRN(cancelPending);
+      if (full && onSomething(e.x, e.y)) return; // full screen: a node's taps only open it
+      if (!full) scheduleOnRN(cancelPending);
       if (z.get() > 1.4) {
         go(1, W / 2, H / 2);
         return;
@@ -240,7 +347,18 @@ export function MapView({
       else go(2, wx, wy);
     },
   });
-  const gestures = useSimultaneousGestures(pinch, pan, doubleTap);
+  // A single tap on empty space, once it's clear it isn't the first of a double-tap.
+  const singleTap = useTapGesture({
+    numberOfTaps: 1,
+    enabled: !!onEmptyTap,
+    cancelsJSResponder: false,
+    onActivate: (e) => {
+      'worklet';
+      if (onEmptyTap && !onSomething(e.x, e.y)) scheduleOnRN(onEmptyTap);
+    },
+  });
+  const taps = useExclusiveGestures(doubleTap, singleTap);
+  const gestures = useSimultaneousGestures(pinch, pan, taps);
 
   const moved = useAnimatedStyle(() => ({
     transform: [{ translateX: tx.get() }, { translateY: ty.get() }, { scale: k0 * z.get() }],
@@ -300,7 +418,9 @@ export function MapView({
               const look = nodes[n.id];
               const c = byCluster.get(n.cluster);
               if (!look || !c) return null;
-              return (
+              return look.measuring ? (
+                <MeasuringLink key={`l-${n.id}`} x1={c.x} y1={c.y} x2={n.x} y2={n.y} opacity={look.opacity} />
+              ) : (
                 <Line
                   key={`l-${n.id}`}
                   x1={c.x}
@@ -328,6 +448,23 @@ export function MapView({
               const c = byCluster.get(n.cluster);
               return look && c ? <DeviceNode key={n.id} x={n.x} y={n.y} look={look} pitch={c.pitch} k={k} /> : null;
             })}
+            {/* What a link measured (or that it's measuring), beside the link's middle. */}
+            {layout.nodes.map((n) => {
+              const look = nodes[n.id];
+              const c = byCluster.get(n.cluster);
+              return look?.linkText && c ? (
+                <SvgText
+                  key={`m-${n.id}`}
+                  x={(c.x + n.x) / 2 + 6 / k}
+                  y={(c.y + n.y) / 2 - 4 / k}
+                  fill={colors.text}
+                  fontSize={fs}
+                  fontWeight="700"
+                  fontFamily={FONT_FAMILY}>
+                  {look.linkText}
+                </SvgText>
+              ) : null;
+            })}
           </Svg>
 
           {/* The buttons: one per device, avatar, router and PC. */}
@@ -353,6 +490,7 @@ export function MapView({
             return b.id && b.look.a11y ? (
               <Pressable
                 key={`b-${b.id}`}
+                ref={hitRef(b.id)}
                 onPress={() => later(() => onNode(b.id!))}
                 accessibilityRole="button"
                 accessibilityLabel={b.look.a11y}
@@ -369,10 +507,11 @@ export function MapView({
             return (
               <Pressable
                 key={`b-${n.id}`}
+                ref={hitRef(n.id)}
                 onPress={() => later(() => onNode(n.id))}
                 accessibilityRole="button"
                 accessibilityLabel={look.a11y}
-                accessibilityHint="Opens the device"
+                accessibilityHint={full ? 'Shows the device below the map' : 'Opens the device'}
                 accessibilityState={{ selected: look.selected }}
                 style={[styles.hit, { left: n.x - size / 2, top: n.y - size / 2, width: size, height: size, borderRadius: size / 2 }]}
               />
@@ -381,6 +520,35 @@ export function MapView({
         </Animated.View>
       </View>
     </GestureDetector>
+  );
+}
+
+/**
+ * A device's link while its ping test runs: a dashed line in `tint` whose dashes move from the
+ * avatar towards the device (still under Reduce Motion: the dashes alone say it's measuring).
+ */
+function MeasuringLink({ x1, y1, x2, y2, opacity }: { x1: number; y1: number; x2: number; y2: number; opacity: number }) {
+  const { colors } = useTheme();
+  const reduce = useReducedMotion();
+  const offset = useSharedValue(0);
+  useEffect(() => {
+    if (reduce) return;
+    offset.set(withRepeat(withTiming(-MEASURE_DASH, { duration: MEASURE_MS, easing: Easing.linear }), -1, false));
+    return () => cancelAnimation(offset);
+  }, [reduce, offset]);
+  const dash = useAnimatedProps(() => ({ strokeDashoffset: offset.get() }));
+  return (
+    <AnimatedLine
+      x1={x1}
+      y1={y1}
+      x2={x2}
+      y2={y2}
+      stroke={colors.tint}
+      strokeWidth={2.5}
+      strokeDasharray={`${MEASURE_DASH / 2} ${MEASURE_DASH / 2}`}
+      opacity={opacity}
+      animatedProps={dash}
+    />
   );
 }
 

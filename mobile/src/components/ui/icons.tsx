@@ -107,6 +107,8 @@ export const GLYPHS = {
     outline: [s('M12 2.75 4.75 5.5v5.75c0 4.6 3.05 8.4 7.25 10 4.2-1.6 7.25-5.4 7.25-10V5.5Z'), s('M8.75 12.25l2.25 2.25 4.25-4.5')],
   },
   copy: { outline: [s(rect(8.75, 8.75, 12.5, 12.5, 2)), s('M15.25 8.75V4.75a2 2 0 0 0-2-2h-8.5a2 2 0 0 0-2 2v8.5a2 2 0 0 0 2 2h4')] },
+  // The map's full-screen button: four corners pointing out
+  expand: { outline: [s('M4.5 9.5v-5h5'), s('M14.5 4.5h5v5'), s('M19.5 14.5v5h-5'), s('M9.5 19.5h-5v-5'), s('M4.75 4.75 10 10'), s('M19.25 19.25 14 14')] },
 } satisfies Record<string, Glyph>;
 
 export type IconName = keyof typeof GLYPHS;

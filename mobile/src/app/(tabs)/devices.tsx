@@ -20,6 +20,7 @@ import {
   StaleNote,
 } from '@/features/devices/device-list';
 import { DeviceSheet } from '@/features/devices/device-sheet';
+import { handOffMap } from '@/features/devices/map/handoff';
 import { PortCheck } from '@/features/devices/port-check';
 import { FILTERS, matches, searchMatches, type Filter } from '@/features/devices/model';
 import { isStale } from '@/features/overview/model';
@@ -226,6 +227,10 @@ function Live({ circle, site, sites, canManage }: { circle: Circle; site: Site; 
         gatewayIp={site.gateway_ip}
         selectedId={selected}
         onSelect={setSelected}
+        onExpand={({ view, person }) => {
+          handOffMap({ siteId: site.id, view, person });
+          router.push({ pathname: '/map', params: { site: site.id } });
+        }}
         stale={stale}
       />
     );

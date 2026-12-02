@@ -202,6 +202,8 @@ function Routes({
             animation: 'slide_from_right',
           }}
         />
+        {/* The Devices map, edge to edge over the tab bar; it draws its own top bar. */}
+        <Stack.Screen name="map" options={{ presentation: 'fullScreenModal', headerShown: false }} />
         <Stack.Screen
           name="report"
           options={{
