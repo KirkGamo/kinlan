@@ -168,7 +168,7 @@ export function SelectBar({ count, skipped, onAck }: { count: number; skipped: b
         </Text>
         {skipped ? (
           <Text role="footnote" color="systemBackground" numberOfLines={2}>
-            Device alerts stay open until you review the device.
+            Device alerts close when you review them.
           </Text>
         ) : null}
       </View>
