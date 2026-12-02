@@ -6,6 +6,7 @@ import { useSiteSummary, type Circle, type Site, type SiteSummary } from '@/api/
 import { useDevices, useLatency, useMembers } from '@/api/overview';
 import { canManage as manages, selectSite, useTabData } from '@/api/selection';
 import { Button, Card, ErrorCard, Loader, Row, Screen, StatusChip, Text } from '@/components/ui';
+import { CheckupCard } from '@/features/checkup/checkup-card';
 import { DiagnoseButton } from '@/features/overview/diagnose-button';
 import { HealthCard } from '@/features/overview/health-card';
 import { GroupItem, InsetGroup } from '@/features/overview/inset-group';
@@ -185,6 +186,8 @@ function Live({ circle, site, sites }: { circle: Circle; site: Site; sites: Site
       )}
 
       <HealthCard score={s.score} grade={s.grade} summary={s.grade_summary} deductions={s.deductions} sweepKey={`${site.id}-${ignite}`} onDevices={reviewDevices} />
+
+      <CheckupCard siteId={site.id} />
 
       {/* The chart is for dragging; the row under it opens the full history (Site detail). */}
       <InsetGroup header="Connection · 24 h">

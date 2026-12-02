@@ -66,9 +66,24 @@ def test_the_report_gathers_every_section(client, agent, home):
     assert len(data.devices) == 3 and len(data.latency.outages) == 1
     assert [f.port for _, f in data.findings] == [23]
     recs = [title for title, _ in reports.recommendations(data)]
-    found = recs[: len(recs) - len(reports.ROUTER_ADVICE)]
-    assert any("Telnet" in t or "port 23" in t.lower() or "23" in t for t in found)
-    assert recs[-5:] == [t for t, _ in reports.ROUTER_ADVICE]  # the fixed advice always closes it
+    assert any("Telnet" in t or "port 23" in t.lower() or "23" in t for t in recs)
+    # The Security Checkup replaces the fixed router advice: every item, with its status.
+    keys = [i.key for i in data.checkup.items]
+    assert keys[:9] == ["ports", "devices_reviewed", "upnp", "admin_http", "dns",
+                        "admin_password", "wifi_encryption", "wps", "firmware"]
+    assert {i.key: i.status for i in data.checkup.items}["ports"] == "attention"
+
+
+def test_the_report_lists_the_checkup_with_ticks(client, ana, agent, home):
+    busy_day(client, agent)
+    r = client.put(f"{API}/sites/{home['id']}/checkup/wps", json={"done": True}, headers=ana.h)
+    assert r.status_code == 200
+    with get_session_factory()() as db:
+        data = reports.gather(db, db.get(Site, home["id"]), "24h")
+    wps = next(i for i in data.checkup.items if i.key == "wps")
+    assert wps.status == "done"
+    assert reports.checkup_when(wps, data.zone).startswith("Ticked by Ana, ")
+    assert reports.render(data).startswith(b"%PDF")
 
 
 def test_a_quiet_site_still_gets_a_report(client, ana, home):

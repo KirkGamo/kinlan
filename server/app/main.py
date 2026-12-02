@@ -14,6 +14,7 @@ from app.routers import (
     agent,
     alerts,
     auth,
+    checkup,
     circles,
     commands,
     devices,
@@ -71,6 +72,7 @@ def create_app() -> FastAPI:
     app.include_router(circles.router, prefix=API_PREFIX)
     app.include_router(sites.router, prefix=API_PREFIX)
     app.include_router(devices.router, prefix=API_PREFIX)
+    app.include_router(checkup.router, prefix=API_PREFIX)
     app.include_router(metrics.router, prefix=API_PREFIX)
     app.include_router(commands.router, prefix=API_PREFIX)
     app.include_router(alerts.router, prefix=API_PREFIX)

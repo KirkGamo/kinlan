@@ -160,7 +160,7 @@ The names in brackets are the older roles; they still work and map onto these. N
 
 ## Icons
 
-One SF-style set drawn for KinLAN (`mobile/src/components/ui/icons.tsx`): 24-unit grid, 1.5 outline stroke with round caps and joins, filled variants where a selected state needs one (the tab bar). Use `<Icon name="…" color={…} />`, or `<IconGlyph>` inside an existing `<Svg>` (the map). Device types map to glyphs through `DEVICE_ICONS` in `features/devices/icons.tsx`. Small icons (chips, buttons) take a heavier `weight` (2 to 2.6) so they read at 13 to 20 pt. Apple's SF Symbols can't ship on Android or the web (licence), so new glyphs are drawn in the same style and added to the set, never imported.
+One SF-style set drawn for KinLAN (`mobile/src/components/ui/icons.tsx`): 24-unit grid, 1.5 outline stroke with round caps and joins, filled variants where a selected state needs one (the tab bar). `shield` marks the Security Checkup and `copy` copies a value. Use `<Icon name="…" color={…} />`, or `<IconGlyph>` inside an existing `<Svg>` (the map). Device types map to glyphs through `DEVICE_ICONS` in `features/devices/icons.tsx`. Small icons (chips, buttons) take a heavier `weight` (2 to 2.6) so they read at 13 to 20 pt. Apple's SF Symbols can't ship on Android or the web (licence), so new glyphs are drawn in the same style and added to the set, never imported.
 
 ## Layout
 
@@ -168,7 +168,11 @@ A single column on a 4-dp grid, 16 dp from the edges. Inset grouped sections sit
 
 **The tab shell.** Each tab screen is a `LargeTitleScreen` (`Screen` is the same thing under its old name): the grouped background, a 44-pt nav bar under the status bar, then the large title, then content. As the page scrolls, the large title moves away under the bar, the bar's translucent material fades in with a hairline, and a centred small title (headline) fades in. Right-side actions stay in the nav bar. Pull to refresh starts under the bar. The tab bar floats over the bottom as a capsule; the shell pads content by its whole footprint (capsule, gap and safe area, `TabBarInsetContext`), so content scrolls under it and the last rows clear it. A floating action button sits 16 dp above it.
 
-**Pushed screens** (Diagnose, Connection, Report, onboarding, sign-in) keep the native stack header with system Back, themed to the grouped background.
+**Pushed screens** (Diagnose, Connection, Report, Security Checkup, onboarding, sign-in) keep the native stack header with system Back, themed to the grouped background.
+
+**Security Checkup** (`app/checkup.tsx`, opened from Overview's "Security Checkup · X of Y done" row; the tab bar stays at four tabs): a checklist of fixes for one site. It leads with its own large title under an empty nav bar, then the progress line and the filled "Check again" (owners and admins; disabled with "The agent PC is offline" when stale). Items sit in two grouped sections, "Needs attention" and "Done", each row with a status chip: Done (green check), To do (orange dot), Not checked and Agent offline (grey minus, for stale items). Until an item is done its title says the fix ("Turn off UPnP"); once done it states the result ("UPnP is off"). A row opens a sheet with one plain sentence on what it means, numbered steps, and a tip for the router's maker (TP-Link, Huawei, ZTE, FiberHome) when its MAC names one; manual items have "Mark as done" / "Not done yet". Viewers read the same rows without the controls. Only what the agent confirms counts in the health grade; ticks only show progress.
+
+**Guided block** (`features/checkup/block-sheet.tsx`): from the device sheet ("Block this device", owners and admins, on reported or untrusted devices) or a reported device's Checkup row. Steps for the router's block list, the hardware address with Copy, the maker tip, then "I've blocked it". Its state is a chip: Blocking… (orange dot), Blocked, confirmed (green check), Still on the network (red triangle, with "Try the steps again"), plus Undo. Any member can tap "I don't recognise this" (a plain button) on a device that isn't trusted; it then shows "Reported by {name}".
 
 The light strip is a fixed five-column instrument whatever the width. The web build uses the same layout at phone width (forms cap at 480, sheets at 560).
 
@@ -312,5 +316,6 @@ export function Thing() {
 - **Don't** bring back the perforated texture or uppercase silkscreen labels.
 - **Don't** fake iOS behaviour on Android: system Back and the predictive back gesture stay.
 - **Don't** use avatars in status colours, or emoji and text glyphs as icons.
-- **Don't** suggest KinLAN can block a device or present the map as a wiring diagram.
+- **Don't** present the map as a wiring diagram.
+- **Don't** say KinLAN blocks a device. KinLAN guides you to block a device on your router and confirms it's gone; it never blocks by itself.
 - **Don't** write "family" in UI copy; groups are Circles.

@@ -7,7 +7,15 @@ from datetime import UTC, datetime
 import httpx
 import pytest
 
-from kinlan_agent import diagnose, discovery, netinfo, pingtest, portcheck, runner
+from kinlan_agent import (
+    diagnose,
+    discovery,
+    netinfo,
+    pingtest,
+    portcheck,
+    runner,
+    securitycheck,
+)
 from kinlan_agent.buffer import Buffer
 from kinlan_agent.config import AgentConfig
 from kinlan_agent.icmp import EchoReply
@@ -48,6 +56,16 @@ async def router_admin_page_only(ip: str, port: int, timeout: float) -> bool:
     return (ip, port) == ("192.168.1.1", 80)
 
 
+def fake_security_checks(gateway: str | None) -> list[dict]:
+    """Never the real router or resolver: UPnP on, the rest fine."""
+    return securitycheck.run_all(
+        gateway,
+        search=lambda st, wait, local: [(gateway, {"server": "ZTE UPnP/1.0"})],
+        get=lambda ip, port, timeout: (302, "https://192.168.1.1/"),
+        resolve=lambda name: sorted(securitycheck.EXPECTED[name])[:1],
+    )
+
+
 def deps(net: Net, diagnoses: list | None = None) -> CloudDeps:
     def fake_diagnose(**_):
         result = diagnose.Diagnosis(steps=[], root_cause_step=4, summary="Provider down")
@@ -69,6 +87,7 @@ def deps(net: Net, diagnoses: list | None = None) -> CloudDeps:
         port_check=lambda targets, skip_ip: portcheck.check(
             targets, skip_ip=skip_ip, opener=router_admin_page_only
         ),
+        security_checks=lambda gateway, local_ip: fake_security_checks(gateway),
         send=net.send,
         gateway_mac=lambda ip: ROUTER if ip == "192.168.1.1" else None,
         load_config=AgentConfig,
@@ -185,6 +204,54 @@ def test_commands(buffer, command, ok, check):
         assert check(result) and error is None
     else:
         assert result is None and error
+
+
+def test_security_check_command_returns_the_port_check_and_the_router_checks(buffer):
+    rt = Runtime(at_home(), buffer, deps(Net()))
+    rt.start()
+    target = {"mac": "64:f8:8a:00:00:01", "ip": "192.168.1.1"}
+    ok, result, error = execute({"type": "security_check", "params": {"targets": [target]}}, rt)
+    assert ok and error is None
+    assert set(result) == {"port_check", "security_checks"}
+    pc = result["port_check"]
+    assert pc["macs"] == [target["mac"]] and pc["ports"] == sorted(portcheck.PORTS)
+    assert pc["open"] == [{"mac": target["mac"], "port": 80, "service": "http"}]
+    by_kind = {c["kind"]: c for c in result["security_checks"]}
+    assert set(by_kind) == {"upnp", "admin_http", "dns"}
+    assert by_kind["upnp"]["ok"] is False and by_kind["admin_http"]["ok"] is True
+    assert all(c["checked_at"].endswith("Z") for c in result["security_checks"])
+    assert buffer.count() == 0  # a command's result goes straight back, not through the outbox
+
+
+def test_security_check_still_reports_the_router_checks_if_the_port_check_fails(buffer):
+    d = deps(Net())
+
+    def broken(targets, skip_ip):
+        raise OSError("no sockets")
+
+    d.port_check = broken
+    rt = Runtime(at_home(), buffer, d)
+    rt.start()
+    ok, result, _ = execute({"type": "security_check", "params": {"targets": []}}, rt)
+    assert ok and result["port_check"] is None and len(result["security_checks"]) == 3
+
+
+def test_security_check_needs_the_site_network(buffer):
+    rt = Runtime(at_home(), buffer, deps(Net()))
+    rt.start()
+    rt.where = runner.Where.AWAY
+    ok, result, error = execute({"type": "security_check"}, rt)
+    assert not ok and result is None and error
+
+
+def test_the_daily_port_check_queues_the_router_checks(buffer):
+    rt = Runtime(at_home(), buffer, deps(Net()))
+    rt.start()
+    rt.daily_port_check()
+    items = buffer.peek(100)
+    assert [i.kind for i in items if i.kind == "port_check"] == ["port_check"]
+    checks = [i.payload for i in items if i.kind == "security_check"]
+    assert sorted(c["kind"] for c in checks) == ["admin_http", "dns", "upnp"]
 
 
 def test_poller_runs_commands_and_reports_results(buffer):

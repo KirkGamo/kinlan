@@ -2,7 +2,7 @@
 
 import uuid
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, StringConstraints
 
@@ -37,6 +37,16 @@ class DeviceOut(BaseModel):
     open_risky_ports: int
     is_agent: bool = Field(
         False, description="The PC running this site's agent (matched by its hostname)"
+    )
+    reported_by_name: str | None = Field(
+        None, description="Who reported they don't recognise it; cleared when trusted"
+    )
+    reported_at: datetime | None = None
+    blocked_at: datetime | None = Field(None, description="When an admin blocked it on the router")
+    block_state: Literal["none", "blocking", "confirmed", "seen_again"] = Field(
+        "none",
+        description="blocking: waiting for two scans without it; confirmed: not seen since; "
+        "seen_again: seen after it was blocked",
     )
 
 
@@ -89,6 +99,12 @@ class DeviceReview(BaseModel):
 
 class DeviceReviewOut(BaseModel):
     updated: int
+
+
+class DeviceBlockIn(BaseModel):
+    """true: "I've blocked it" on the router (the scans then confirm it); false: Undo."""
+
+    blocked: bool
 
 
 class DevicePatch(BaseModel):

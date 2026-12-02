@@ -50,10 +50,25 @@ def test_grade_boundaries(score, grade):
 
 def test_worst_network_cannot_go_below_zero_and_lists_largest_deduction_first():
     result = compute(HealthInputs(internet_avg_ms=300, loss_pct=20, outages=5,
-                                  new_untrusted_devices=5, risky_ports=5))
+                                  new_untrusted_devices=5, risky_ports=5, dns_mismatch=True,
+                                  upnp_on=True, admin_http=True))
     assert result.score == 0 and result.grade == "F"
-    assert [d.points for d in result.deductions] == [30, 20, 20, 15, 15]
+    assert [d.points for d in result.deductions] == [30, 20, 20, 20, 15, 15, 5, 3]
+    assert [d.factor for d in result.deductions] == [
+        "loss", "latency", "ports", "dns", "outages", "devices", "upnp", "admin_http"
+    ]
     assert result.summary == result.deductions[0].reason
+
+
+@pytest.mark.parametrize(
+    ("field", "factor", "points"),
+    [("dns_mismatch", "dns", 20), ("upnp_on", "upnp", 5), ("admin_http", "admin_http", 3)],
+)
+def test_router_checks_deduct_fixed_points(field, factor, points):
+    result = compute(HealthInputs(**{field: True}))
+    assert [(d.factor, d.points) for d in result.deductions] == [(factor, points)]
+    assert 100 - result.score == points
+    assert ": " in result.deductions[0].reason  # the problem, then the fix
 
 
 def test_reasons_are_plain_and_details_carry_numbers():

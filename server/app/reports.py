@@ -9,8 +9,9 @@ One site over 24 hours, 7 days or 30 days:
 4. Ping results: router and internet always, plus every device ping-tested in the range.
 5. Outage log.
 6. Health grade (last 24 hours) with every deduction.
-7. Security recommendations: one per problem found, then the router advice that always applies.
-8. Devices.
+7. Security recommendations: one per problem found.
+8. Security Checkup: every Checkup item with its status and when it was checked or ticked.
+9. Devices.
 
 ReportLab draws the PDF and Matplotlib the chart, both in Manrope (OFL, bundled in
 ``report_assets``). Pure functions of the gathered data, so the layout is easy to test.
@@ -30,12 +31,14 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app import checkup
 from app.alerts import SERVICE_WORDS
 from app.health import HealthScore, compute
 from app.models import Circle, Device, PingTest, PortFinding, Site
 from app.ports import INFO_PORTS
 from app.routers.metrics import LatencyOut, latency_data
 from app.routers.sites import health_inputs
+from app.schemas import CheckupItem, CheckupOut
 
 ASSETS = Path(__file__).with_name("report_assets")
 # Matplotlib's font cache lives next to the app, so the Render build makes it once (render.yaml)
@@ -77,17 +80,18 @@ FACTOR_ADVICE = {
     "devices": "Open Devices in the app, say whose each new device is, and mark the ones you know "
     "as trusted. If one belongs to nobody, change the Wi-Fi password.",
     "ports": "See the open ports below and turn off the services nobody uses.",
+    "dns": "Open the router's settings page and set its DNS servers back to your provider's, or "
+    "to 1.1.1.1 or 8.8.8.8. Then change the router's admin password.",
+    "upnp": "Turn off UPnP in the router's settings page unless a game console or app needs it.",
+    "admin_http": "Use a long admin password that isn't the Wi-Fi password, and turn on HTTPS "
+    "for the settings page if the router offers it.",
 }
-ROUTER_ADVICE = [
-    ("Change the router's admin password", "Use a long one that isn't the Wi-Fi password, and "
-     "never the default printed on the router."),
-    ("Use WPA3, or WPA2 with AES", "Avoid WEP, WPA and TKIP: they can be broken in minutes."),
-    ("Turn off WPS", "The 8-digit PIN can be guessed, which gives away the Wi-Fi password."),
-    ("Turn off UPnP unless you need it", "It lets any device on the network open ports to the "
-     "internet without asking."),
-    ("Keep the router's firewall on and its firmware up to date", "Most routers check for "
-     "updates in their admin page; turn on automatic updates if it offers them."),
-]
+STATUS_WORDS = {  # the app's status chips
+    "done": ("Done", GREEN),
+    "attention": ("Needs attention", RED),
+    "unknown": ("Not checked yet", MUTED),
+    "stale": ("Stale (agent offline)", ORANGE),
+}
 CAUSE_WORDS = {"isp": "Internet provider", "lan": "Inside the network", "unknown": "Unknown"}
 
 
@@ -118,6 +122,7 @@ class ReportData:
     devices: list[Device]
     findings: list[tuple[Device, PortFinding]]
     health: HealthScore
+    checkup: CheckupOut | None = None
     devices_online: int = 0
     notes: list[str] = field(default_factory=list)
 
@@ -191,6 +196,7 @@ def gather(db: Session, site: Site, span: str, now: datetime | None = None) -> R
         devices=devices,
         findings=findings,
         health=compute(inputs),
+        checkup=checkup.build(db, site, now),
         devices_online=sum(1 for d in devices if d.online),
     )
 
@@ -234,8 +240,21 @@ def duration(seconds: float) -> str:
     return f"{hours} h {minutes} min" if minutes else f"{hours} h"
 
 
+def checkup_when(item: CheckupItem, zone: ZoneInfo) -> str:
+    """When a Checkup item was last checked or ticked, and by whom."""
+    if item.ticked_at is not None:
+        who = f"Ticked by {item.ticked_by_name}" if item.ticked_by_name else "Ticked"
+        text = f"{who}, {when(item.ticked_at, zone)}"
+        if item.due_at is not None:
+            text += f". Check again by {when(item.due_at, zone)}"
+        return text
+    if item.checked_at is not None:
+        return f"Last checked {when(item.checked_at, zone)}"
+    return "—"
+
+
 def recommendations(data: ReportData) -> list[tuple[str, str]]:
-    """Problems first (most points lost first), then the advice that always applies."""
+    """One per problem found, most points lost first, then the open risky ports."""
     out = [
         (d.reason, f"{d.detail} {FACTOR_ADVICE.get(d.factor, '')}".strip())
         for d in sorted(data.health.deductions, key=lambda d: -d.points)
@@ -246,7 +265,7 @@ def recommendations(data: ReportData) -> list[tuple[str, str]]:
         )
         name = SERVICE_WORDS.get(finding.port, (finding.service.upper(),))[0]
         out.append((f"{name} is open on {display_name(device)} (port {finding.port})", advice))
-    return out + ROUTER_ADVICE
+    return out
 
 
 # ---------------------------------------------------------------- chart
@@ -481,23 +500,38 @@ def render(data: ReportData) -> bytes:
 
     # 7. Security recommendations
     recs = recommendations(data)
-    found = len(recs) - len(ROUTER_ADVICE)
     rec_text = style("rec", leftIndent=11, textColor=MUTED, fontSize=8.5, leading=12, spaceAfter=4)
     items = []
     for i, (title, text) in enumerate(recs, 1):
-        mark = f'<font color="{RED if i <= found else MUTED}">{i}.</font>'
+        mark = f'<font color="{RED}">{i}.</font>'
         items.append(
             [Paragraph(f"{mark} <b>{esc(title)}</b>", body), Paragraph(esc(text), rec_text)]
         )
     # The heading travels with the first recommendation, so it's never left alone at a page end.
     lead = [Paragraph("Security recommendations", h2)]
-    if not found:
-        lead.append(Paragraph("KinLAN found no problems to fix. These router settings keep it "
-                              "that way:", small))
-    story.append(KeepTogether(lead + items[0]))
-    story.extend(KeepTogether(item) for item in items[1:])
+    if items:
+        story.append(KeepTogether(lead + items[0]))
+        story.extend(KeepTogether(item) for item in items[1:])
+    else:
+        story.append(KeepTogether(lead + [Paragraph("KinLAN found no problems to fix. The "
+                                                    "Security Checkup below keeps it that way.",
+                                                    body)]))
 
-    # 8. Devices
+    # 8. Security Checkup
+    if data.checkup is not None:
+        cu = data.checkup
+        story.append(Paragraph(f"Security Checkup ({cu.done} of {cu.total} done)", h2))
+        rows = [head("Item", "Status", "Checked or ticked")]
+        for item in cu.items:
+            word, color = STATUS_WORDS[item.status]
+            rows.append([Paragraph(f"<b>{esc(item.title)}</b><br/>{esc(item.summary)}", cell),
+                         Paragraph(f'<font color="{color}"><b>{word}</b></font>', cell),
+                         Paragraph(esc(checkup_when(item, zone)), cell)])
+        story.append(table(rows, [96 * mm, 30 * mm, 44 * mm]))
+        story.append(Paragraph("Only the checks the agent confirms affect the grade; items "
+                               "ticked by hand show progress only.", small))
+
+    # 9. Devices
     story.append(Paragraph(f"Devices ({len(data.devices)})", h2))
     rows = [head("Name", "IP address", "Hardware address", "Maker", "Trusted", "Last seen")]
     for d in data.devices:

@@ -52,7 +52,24 @@ def view(c, w, h):
 
 def run_commands(c, w, h):
     return [c.post(f"{API}/sites/{w['site']}/commands", json={"type": t}, headers=h)
-            for t in ("scan", "diagnose", "port_check")]
+            for t in ("scan", "diagnose", "port_check", "security_check")]
+
+
+def use_checkup(c, w, h):
+    """Read the Security Checkup and report a device nobody recognises."""
+    return [
+        c.get(f"{API}/sites/{w['site']}/checkup", headers=h),
+        c.post(f"{API}/devices/{w['device']}/report", headers=h),
+    ]
+
+
+def fix_checkup(c, w, h):
+    """Tick a manual item and record a block on the router."""
+    return [
+        c.put(f"{API}/sites/{w['site']}/checkup/wps", json={"done": True}, headers=h),
+        c.put(f"{API}/sites/{w['site']}/checkup/wps", json={"done": False}, headers=h),
+        c.post(f"{API}/devices/{w['device']}/block", json={"blocked": True}, headers=h),
+    ]
 
 
 def edit_devices_and_alerts(c, w, h):
@@ -99,7 +116,9 @@ def delete_circle(c, w, h):
 # action, then who may do it (plan Section 4.2)
 MATRIX = [
     ("view sites, devices, charts, alerts", view, {OWNER, ADMIN, VIEWER}),
-    ("run scan / diagnose / port check", run_commands, {OWNER, ADMIN}),
+    ("run scan / diagnose / port check / check again", run_commands, {OWNER, ADMIN}),
+    ("view the Checkup, report a device", use_checkup, {OWNER, ADMIN, VIEWER}),
+    ("tick Checkup items, record a block", fix_checkup, {OWNER, ADMIN}),
     ("rename devices, mark trusted, acknowledge", edit_devices_and_alerts, {OWNER, ADMIN}),
     ("create sites, pairing codes, thresholds", manage_sites, {OWNER, ADMIN}),
     ("invite, change roles, remove members", manage_members, {OWNER}),

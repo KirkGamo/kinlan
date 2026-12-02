@@ -10,7 +10,7 @@ from datetime import UTC, datetime, timedelta
 from fastapi import APIRouter, Response
 from sqlalchemy import delete, func, select
 
-from app import summary_cache
+from app import checkup, summary_cache
 from app.authz import require_role, require_site
 from app.deps import DB, CurrentUser
 from app.errors import ApiError
@@ -158,6 +158,7 @@ def health_inputs(db: DB, site_id: uuid.UUID, now: datetime) -> tuple[HealthInpu
         outages=outages,
         new_untrusted_devices=needs_review,
         risky_ports=risky,
+        **checkup.health_flags(db, site_id, now),
     )
     return inputs, needs_review
 

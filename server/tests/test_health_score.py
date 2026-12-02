@@ -33,3 +33,19 @@ def test_penalties_stack_and_cap():
     points = {d.factor: d.points for d in result.deductions}
     assert points == {"latency": 20, "loss": 30, "outages": 15, "devices": 5}
     assert (result.score, result.grade) == (30, "F")
+
+
+def test_router_checks_deduct_with_a_fix_in_the_reason():
+    result = compute(HealthInputs(dns_mismatch=True, upnp_on=True, admin_http=True))
+    assert [(d.factor, d.points) for d in result.deductions] == [
+        ("dns", 20), ("upnp", 5), ("admin_http", 3)
+    ]
+    assert result.score == 72 and result.grade == "C"
+    reasons = {d.factor: d.reason for d in result.deductions}
+    assert reasons["dns"].endswith("check its DNS settings.")
+    assert reasons["upnp"] == "UPnP is on: turn it off in the router settings."
+    assert reasons["admin_http"].endswith("use a strong admin password.")
+
+
+def test_router_checks_default_to_no_deduction():
+    assert compute(HealthInputs()).deductions == []

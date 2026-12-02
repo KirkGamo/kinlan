@@ -7,7 +7,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import AfterValidator, AwareDatetime, BaseModel, Field, IPvAnyAddress
 
-from app.models import CommandStatus, OutageCause, Target
+from app.models import CommandStatus, OutageCause, SecurityCheckKind, Target
 
 
 def _mac(value: str) -> str:
@@ -81,6 +81,31 @@ class PortCheckIn(BaseModel):
     open: list[PortFindingIn] = Field(default_factory=list, max_length=2_000)
 
 
+class PortCheckResult(BaseModel):
+    """A port_check command's result (the agent stamps no time; the server uses its own)."""
+
+    ports: list[int] = Field(max_length=20)
+    macs: list[Mac] = Field(max_length=2_000)
+    open: list[PortFindingIn] = Field(default_factory=list, max_length=2_000)
+
+
+class SecurityCheckIn(BaseModel):
+    """One router check (agent 1.4.0): UPnP, the settings page on plain HTTP, or DNS answers.
+    `ok: false` means a problem was found; `detail` says what the agent saw."""
+
+    kind: SecurityCheckKind
+    ok: bool
+    detail: dict[str, Any] = Field(default_factory=dict)
+    checked_at: AwareDatetime
+
+
+class SecurityCheckResult(BaseModel):
+    """A security_check command's result: the port check and the router checks in one run."""
+
+    port_check: PortCheckResult | None = None
+    security_checks: list[SecurityCheckIn] = Field(default_factory=list, max_length=10)
+
+
 class DiagnoseIn(BaseModel):
     """A diagnose the agent ran on its own at the start of an outage (plan, Section 3.4)."""
 
@@ -99,6 +124,9 @@ class IngestIn(BaseModel):
     port_findings: list[PortFindingIn] = Field(default_factory=list, max_length=2_000)
     port_checks: list[PortCheckIn] = Field(default_factory=list, max_length=20)
     diagnoses: list[DiagnoseIn] = Field(default_factory=list, max_length=50)
+    security_checks: list[SecurityCheckIn] = Field(
+        default_factory=list, max_length=10, description="Router checks (agent 1.4.0 and later)"
+    )
     scan_interval_s: float | None = Field(
         default=None, ge=30, le=86_400, description="How often the agent scans for devices"
     )
@@ -115,9 +143,10 @@ class IngestOut(BaseModel):
     outages: int = 0
     port_findings: int = 0
     diagnoses: int = 0
+    security_checks: int = 0
 
 
-CommandType = Literal["scan", "ping_test", "diagnose", "port_check"]
+CommandType = Literal["scan", "ping_test", "diagnose", "port_check", "security_check"]
 
 
 class CommandIn(BaseModel):

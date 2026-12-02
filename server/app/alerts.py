@@ -10,6 +10,7 @@ Rules run during ingest and in the 1-minute heartbeat job:
 | high_latency | internet average over 150 ms in the last 5 min     | warning           |
 | packet_loss  | loss over 5 % in the last 5 min                    | warning           |
 | risky_port   | a risky port found open on a device                | critical for FTP/Telnet |
+| device_reported | a member doesn't recognise a device (one per open report) | warning     |
 
 Duplicate suppression: an alert of the same type for the same site and subject doesn't fire
 again within 30 minutes while it's still open. Copy follows docs/design/brand.md (voice).
@@ -181,6 +182,24 @@ def risky_ports(
             subject_ref=f"{device.id}:{port}",
             now=now,
         )
+
+
+def device_reported(
+    db: Session, site: Site, device: Device, reporter: str, now: datetime
+) -> None:
+    """A member tapped "I don't recognise this". Pushed to the Circle's owners and admins."""
+    name = device_name(device)
+    detail = " · ".join(str(x) for x in (device.vendor, device.ip, device.mac) if x)
+    raise_alert(
+        db,
+        site,
+        "device_reported",
+        "warning",
+        f"{reporter} doesn't recognise {name}"[:160],
+        f"{detail}. Open it in KinLAN to find out whose it is or block it on your router.",
+        subject_ref=str(device.id),
+        now=now,
+    )
 
 
 def went_unreachable(db: Session, site: Site, now: datetime) -> None:

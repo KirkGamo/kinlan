@@ -15,7 +15,7 @@ from pydantic import ValidationError
 from sqlalchemy import insert, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
-from app import alerts, ports
+from app import alerts, checkup, ports
 from app.agent_auth import CurrentAgent, GzipRoute, check_version
 from app.agent_schemas import (
     CommandBatch,
@@ -26,6 +26,7 @@ from app.agent_schemas import (
     PairIn,
     PairOut,
     PortCheckIn,
+    SecurityCheckResult,
 )
 from app.commands import expire_stale, to_out
 from app.deps import DB
@@ -174,6 +175,10 @@ def _store_devices(db: DB, site: Site, body: IngestIn, now: datetime) -> tuple[i
         .where(Device.site_id == site.id, Device.last_seen_at < now - offline_after)
         .values(online=False)
     )
+    site.last_scan_at = now
+    if body.scan_interval_s:
+        site.scan_interval_s = body.scan_interval_s
+    checkup.count_block_scans(db, site.id, {d.mac for d in body.devices}, body.sent_at, now)
     return len(body.devices), new
 
 
@@ -245,6 +250,13 @@ def _store_ports(
     return stored, newly_open
 
 
+def _store_security_checks(db: DB, site: Site, body: IngestIn, now: datetime) -> int:
+    """Router checks from the daily run (agent 1.4.0); older agents send none."""
+    return checkup.upsert(
+        db, site.id, [c for c in body.security_checks if _in_window(c.checked_at, now)]
+    )
+
+
 def port_check(db: DB, site: Site, macs, tried, found, now: datetime):
     """Apply one port check (from the outbox or a command result)."""
     return ports.apply(
@@ -304,6 +316,7 @@ def ingest(request: Request, body: IngestIn, agent: CurrentAgent, db: DB) -> Ing
     outages, closed = _store_outages(db, site, body, now)
     ports, newly_open = _store_ports(db, site, body, now)
     diagnoses = _store_diagnoses(db, site, body, now)
+    security_checks = _store_security_checks(db, site, body, now)
     db.flush()
     alerts.new_devices(db, site, new_devices, now)
     alerts.risky_ports(db, site, newly_open, now)
@@ -320,6 +333,7 @@ def ingest(request: Request, body: IngestIn, agent: CurrentAgent, db: DB) -> Ing
         outages=outages,
         port_findings=ports,
         diagnoses=diagnoses,
+        security_checks=security_checks,
     )
 
 
@@ -369,7 +383,8 @@ def poll_commands(
 def command_result(
     command_id: uuid.UUID, body: CommandResultIn, agent: CurrentAgent, db: DB
 ) -> CommandOut:
-    """Report how a command went. A ping test result is also kept in the device's history."""
+    """Report how a command went. A ping test result is also kept in the device's history; a
+    port check's and a security check's results are applied at once."""
     cmd = db.get(Command, command_id)
     if cmd is None or cmd.site_id != agent.site_id:
         raise ApiError(404, "command_not_found", "No such command for this agent.")
@@ -406,5 +421,22 @@ def command_result(
         _, newly_open = port_check(db, site, check.macs, check.ports, check.open, now)
         db.flush()
         alerts.risky_ports(db, site, newly_open, now)
+    if cmd.type == "security_check" and body.ok and body.result:
+        # "Check again": the port check and the router checks, stored at once like port_check.
+        try:
+            run = SecurityCheckResult.model_validate(body.result)
+        except ValidationError as exc:
+            raise ApiError(
+                400, "validation_error", "That security check result isn't valid."
+            ) from exc
+        site = db.get(Site, cmd.site_id)
+        if run.port_check is not None:
+            pc = run.port_check
+            _, newly_open = port_check(db, site, pc.macs, pc.ports, pc.open, now)
+            db.flush()
+            alerts.risky_ports(db, site, newly_open, now)
+        checkup.upsert(
+            db, site.id, [c for c in run.security_checks if _in_window(c.checked_at, now)]
+        )
     db.commit()
     return to_out(cmd)

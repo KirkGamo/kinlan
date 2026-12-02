@@ -1,4 +1,6 @@
-"""Commands from the app to a site's agent: scan, ping test, diagnose, port check (Section 4.3).
+"""Commands from the app to a site's agent: scan, ping test, diagnose, port check, and the
+Security Checkup's "Check again" (security_check: the port check plus the router checks)
+(Section 4.3).
 
 Admins and owners send commands; any member can read their status and result.
 """
@@ -88,6 +90,9 @@ def send_command(site_id: uuid.UUID, body: CommandIn, user: CurrentUser, db: DB)
         params = {"targets": [{"mac": d.mac, "ip": str(d.ip)} for d in targets]}
         if device is not None:
             params["device_id"] = str(device.id)
+    elif body.type == "security_check":
+        # Every device, like a whole-site port check; the agent checks the router itself.
+        params = {"targets": [{"mac": d.mac, "ip": str(d.ip)} for d in _port_targets(db, site.id)]}
     else:
         params = {}
     cmd = Command(site_id=site.id, type=body.type, params=params, requested_by=user.id)
