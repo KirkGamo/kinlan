@@ -10,7 +10,7 @@ import { Text } from './text';
  * A tab screen: the large-title shell (grouped ground, collapsing title, translucent nav bar,
  * room under the tab bar). Kept under its old name; new screens can use LargeTitleScreen.
  */
-export function Screen(props: LargeTitleScreenProps) {
+export function Screen<T>(props: LargeTitleScreenProps<T>) {
   return <LargeTitleScreen {...props} />;
 }
 

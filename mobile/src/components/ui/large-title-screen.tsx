@@ -2,6 +2,8 @@ import { useNavigation } from 'expo-router';
 import {
   cloneElement,
   type ComponentRef,
+  type ComponentType,
+  type Ref,
   createContext,
   useContext,
   useEffect,
@@ -10,7 +12,8 @@ import {
   type ReactElement,
   type ReactNode,
 } from 'react';
-import { Platform, View, type RefreshControlProps } from 'react-native';
+import { Platform, View, type FlatList as RNFlatList, type FlatListProps, type RefreshControlProps } from 'react-native';
+import { FlatList as GestureFlatList } from 'react-native-gesture-handler';
 import Animated, {
   Extrapolation,
   interpolate,
@@ -36,8 +39,35 @@ const COLLAPSE_AFTER = 24;
 /** The large title's height (34/41 plus its padding): past it, the small title takes over. */
 const LARGE_TITLE = 41 + space.s2;
 
-export type LargeTitleScreenProps = {
-  children: ReactNode;
+/**
+ * The gesture library's FlatList (its scroll view takes part in gesture arbitration, so a swipeable
+ * row or a button under the finger can't keep a fling from starting on Android), made animated so
+ * the collapsing title follows its scroll on the UI thread.
+ */
+const AnimatedList = Animated.createAnimatedComponent(
+  GestureFlatList as unknown as ComponentType<FlatListProps<unknown> & { ref?: Ref<RNFlatList<unknown>> }>,
+);
+
+/**
+ * A long list under the large title, virtualized: rows outside the window are not drawn. The
+ * screen's `children` render above the rows (after the title) and scroll with them.
+ */
+export type LargeTitleList<T> = {
+  data: readonly T[];
+  renderItem: (item: T, index: number) => ReactElement | null;
+  keyExtractor: (item: T, index: number) => string;
+  /** Called as the end comes near: load the next page. */
+  onEndReached?: () => void;
+  /** Drawn after the rows: a loader while the next page comes, an error line. */
+  footer?: ReactNode;
+  /** Anything else the rows read (selection, expanded groups), so they redraw when it changes. */
+  extraData?: unknown;
+};
+
+export type LargeTitleScreenProps<T = unknown> = {
+  children?: ReactNode;
+  /** Switches the scroll view for a virtualized list (Alerts); the default stays a ScrollView. */
+  list?: LargeTitleList<T>;
   /** The screen's name: the large title, and the small title in the nav bar once it scrolls away. */
   title?: string;
   /**
@@ -62,10 +92,12 @@ export type LargeTitleScreenProps = {
 /**
  * A tab screen in the iOS shape (DESIGN.md "Layout"): grouped background, a large title that
  * scrolls away under a translucent nav bar, where a centred small title fades in. Safe areas, pull
- * to refresh, and room under the floating tab bar are handled here.
+ * to refresh, and room under the floating tab bar are handled here. Pass `list` for a long,
+ * virtualized list; the default is a ScrollView of `children`.
  */
-export function LargeTitleScreen({
+export function LargeTitleScreen<T>({
   children,
+  list,
   title,
   header,
   actions,
@@ -73,11 +105,12 @@ export function LargeTitleScreen({
   refreshControl,
   fab,
   onReselectAtTop,
-}: LargeTitleScreenProps) {
+}: LargeTitleScreenProps<T>) {
   const styles = useStyles();
   const insets = useSafeAreaInsets();
   const tabInset = useContext(TabBarInsetContext);
   const ref = useAnimatedRef<Animated.ScrollView>();
+  const listRef = useRef<RNFlatList<unknown>>(null);
   const target = useRef<ComponentRef<typeof View>>(null);
   const y = useSharedValue(0);
   const folded = useSharedValue(false);
@@ -92,8 +125,10 @@ export function LargeTitleScreen({
     // Tabs emit tabPress for a repeat tap too; only the focused tab's repeat counts.
     return navigation.addListener('tabPress' as never, () => {
       if (!navigation.isFocused()) return;
-      if (y.get() > 4) ref.current?.scrollTo({ y: 0, animated: true });
-      else atTop.current?.();
+      if (y.get() > 4) {
+        ref.current?.scrollTo({ y: 0, animated: true });
+        listRef.current?.scrollToOffset({ offset: 0, animated: true });
+      } else atTop.current?.();
     });
   }, [navigation, ref, y]);
 
@@ -141,7 +176,25 @@ export function LargeTitleScreen({
   return (
     <View style={styles.screen}>
       <BlurTarget ref={target} style={styles.fill}>
-        {scroll ? (
+        {list ? (
+          <AnimatedList
+            ref={listRef}
+            data={list.data}
+            renderItem={({ item, index }) => list.renderItem(item as T, index)}
+            keyExtractor={(item, index) => list.keyExtractor(item as T, index)}
+            extraData={list.extraData}
+            onEndReached={list.onEndReached}
+            onEndReachedThreshold={0.6}
+            initialNumToRender={14}
+            windowSize={9}
+            onScroll={onScroll}
+            scrollEventThrottle={16}
+            contentContainerStyle={[styles.listContent, { paddingTop: top, paddingBottom: tabInset + space.section * 3 }]}
+            ListHeaderComponent={<View style={styles.listHeader}>{body}</View>}
+            ListFooterComponent={list.footer ? <View style={styles.listFooter}>{list.footer}</View> : undefined}
+            refreshControl={refresh}
+          />
+        ) : scroll ? (
           <Animated.ScrollView
             ref={ref}
             onScroll={onScroll}
@@ -179,6 +232,10 @@ const useStyles = makeStyles(({ colors }) => ({
   fill: { flex: 1 },
   fillAbs: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 },
   content: { paddingHorizontal: space.gutter, gap: space.s3 },
+  // List mode: rows sit flush (a day's rows form one inset group); the header keeps the gaps.
+  listContent: { paddingHorizontal: space.gutter },
+  listHeader: { gap: space.s3 },
+  listFooter: { paddingTop: space.s3, gap: space.s3 },
   large: { paddingBottom: space.s1 },
   nav: { position: 'absolute', top: 0, left: 0, right: 0 },
   navRow: { height: size.navBar, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', paddingHorizontal: space.gutter },

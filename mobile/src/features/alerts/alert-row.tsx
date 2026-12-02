@@ -16,6 +16,9 @@ const TONE: Record<ChipTone, { icon: IconName; color: ColorToken; tint: 'green' 
   neutral: { icon: 'bell', color: 'text2', tint: 'neutral' },
 };
 
+/** The select-mode check circle. */
+const CHECK = 24;
+
 /**
  * One alert in a day's group: a status tile, the title with its time, the body on one line, and
  * the severity in its colour and word. Open alerts carry the yellow unread dot.
@@ -25,17 +28,31 @@ export function AlertRow({
   time,
   unread,
   ended,
+  repeat,
+  expanded,
+  nested,
+  selection,
   onOpen,
   onAck,
+  onMenu,
   action,
 }: {
   a: Alert;
   time: string;
   unread?: boolean;
   ended?: string;
+  /** A collapsed group of repeats: "4 times today". Tapping the row then expands it. */
+  repeat?: string;
+  expanded?: boolean;
+  /** One of an expanded group's repeats, drawn indented under it. */
+  nested?: boolean;
+  /** Select mode: a check circle leads the row and tapping it toggles. */
+  selection?: { selected: boolean; disabled?: boolean };
   onOpen: () => void;
   /** Adds an Acknowledge action for TalkBack, matching the swipe and the button. */
   onAck?: () => void;
+  /** The alert's menu (mute this kind): the ••• button, a long press, or TalkBack's "More options". */
+  onMenu?: () => void;
   /** One small action under the text: Acknowledge or Review. */
   action?: { label: string; hint: string; onPress: () => void };
 }) {
@@ -43,18 +60,44 @@ export function AlertRow({
   const { colors, tints } = useTheme();
   const sev = severity(a);
   const tone = TONE[sev.tone];
+  const selecting = !!selection;
+  const status = [sev.label, repeat, ended].filter(Boolean).join(' · ');
+  const a11yActions = [
+    { name: 'activate' },
+    ...(onAck && !selecting ? [{ name: 'acknowledge', label: 'Acknowledge' }] : []),
+    ...(onMenu && !selecting ? [{ name: 'menu', label: 'More options' }] : []),
+  ];
+  const showActions = !selecting && (action || onMenu);
   return (
     <View style={styles.row}>
       <Pressable
         onPress={onOpen}
-        accessibilityRole="button"
-        accessibilityLabel={`${unread ? 'Unread. ' : ''}${sev.label}: ${a.title}. ${a.body} ${time}. ${ended ?? ''}`}
-        accessibilityActions={onAck ? [{ name: 'activate' }, { name: 'acknowledge', label: 'Acknowledge' }] : undefined}
+        onLongPress={selecting ? undefined : onMenu}
+        disabled={selection?.disabled}
+        accessibilityRole={selecting ? 'checkbox' : 'button'}
+        accessibilityLabel={`${unread ? 'Unread. ' : ''}${sev.label}: ${a.title}. ${a.body} ${time}.${repeat ? ` ${repeat}.` : ''}${ended ? ` ${ended}` : ''}`}
+        accessibilityHint={
+          selection?.disabled
+            ? 'Device alerts are resolved by reviewing the device'
+            : repeat && !selecting
+              ? expanded
+                ? 'Hides the repeats'
+                : 'Shows each time it happened'
+              : undefined
+        }
+        accessibilityState={selecting ? { selected: selection.selected, checked: selection.selected, disabled: selection.disabled } : repeat ? { expanded } : undefined}
+        accessibilityActions={a11yActions.length > 1 ? a11yActions : undefined}
         onAccessibilityAction={(e) => {
           if (e.nativeEvent.actionName === 'acknowledge') onAck?.();
+          else if (e.nativeEvent.actionName === 'menu') onMenu?.();
           else onOpen();
         }}
-        style={({ pressed }) => [styles.main, pressed && styles.pressed]}>
+        style={({ pressed }) => [styles.main, nested && styles.nested, pressed && styles.pressed, selection?.disabled && styles.disabled]}>
+        {selection ? (
+          <View style={[styles.check, selection.selected && styles.checkOn]}>
+            {selection.selected ? <Icon name="checkmark" size={15} color={colors.onYellow} weight={2.6} /> : null}
+          </View>
+        ) : null}
         <View style={[styles.tile, { backgroundColor: tints[tone.tint] }]}>
           <Icon name={tone.icon} size={17} color={colors[tone.color]} weight={2.25} />
         </View>
@@ -73,24 +116,74 @@ export function AlertRow({
           <Text role="subheadline" color="text2" numberOfLines={1}>
             {a.body}
           </Text>
-          <Text role="footnote" color={tone.color} strong>
-            {ended ? `${sev.label} · ${ended}` : sev.label}
-          </Text>
+          <View style={styles.statusLine}>
+            <Text role="footnote" color={tone.color} strong shrink>
+              {status}
+            </Text>
+            {repeat ? <Icon name={expanded ? 'chevronUp' : 'chevronDown'} size={13} color={colors.text2} weight={2.4} /> : null}
+          </View>
         </View>
       </Pressable>
-      {action ? (
-        <Pressable
-          onPress={action.onPress}
-          accessibilityRole="button"
-          accessibilityLabel={action.label}
-          accessibilityHint={action.hint}
-          style={({ pressed }) => [styles.action, pressed && styles.actionPressed]}>
-          <Text role="subheadline" color="tint" strong>
-            {action.label}
-          </Text>
-        </Pressable>
+      {showActions ? (
+        <View style={styles.actions}>
+          {action ? (
+            <Pressable
+              onPress={action.onPress}
+              accessibilityRole="button"
+              accessibilityLabel={action.label}
+              accessibilityHint={action.hint}
+              style={({ pressed }) => [styles.action, pressed && styles.actionPressed]}>
+              <Text role="subheadline" color="tint" strong>
+                {action.label}
+              </Text>
+            </Pressable>
+          ) : (
+            <View />
+          )}
+          {onMenu ? (
+            <Pressable
+              onPress={onMenu}
+              accessibilityRole="button"
+              accessibilityLabel="More options"
+              accessibilityHint="Mute or turn off notifications for this kind of alert"
+              style={({ pressed }) => [styles.more, pressed && styles.actionPressed]}>
+              <Icon name="ellipsis" size={20} color={colors.text2} />
+            </Pressable>
+          ) : null}
+        </View>
       ) : null}
-      <Separator inset={textInset(size.tileIcon)} />
+      <Separator inset={textInset(size.tileIcon) + (selecting ? CHECK + space.s3 : 0) + (nested ? space.s6 : 0)} />
+    </View>
+  );
+}
+
+/** "Acknowledge (N)" floating over the bottom of the list in select mode. */
+export function SelectBar({ count, skipped, onAck }: { count: number; skipped: boolean; onAck: () => void }) {
+  const styles = useStyles();
+  return (
+    <View style={styles.undo} accessibilityLiveRegion="polite">
+      <View style={styles.undoText}>
+        <Text role="subheadline" color="systemBackground" strong>
+          {count ? `${count} selected` : 'Select alerts'}
+        </Text>
+        {skipped ? (
+          <Text role="footnote" color="systemBackground" numberOfLines={2}>
+            Device alerts stay open until you review the device.
+          </Text>
+        ) : null}
+      </View>
+      <Pressable
+        onPress={onAck}
+        disabled={!count}
+        accessibilityRole="button"
+        accessibilityLabel={`Acknowledge ${count} ${count === 1 ? 'alert' : 'alerts'}`}
+        accessibilityState={{ disabled: !count }}
+        hitSlop={6}
+        style={({ pressed }) => [styles.undoButton, pressed && styles.actionPressed, !count && styles.disabled]}>
+        <Text role="headline" color="onYellow" tabular>
+          {`Acknowledge (${count})`}
+        </Text>
+      </Pressable>
     </View>
   );
 }
@@ -169,14 +262,35 @@ const useStyles = makeStyles(({ colors }) => ({
   titleLine: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: space.s2 },
   time: { flexDirection: 'row', alignItems: 'center', gap: space.s1 + 2, paddingTop: 2 },
   dot: { width: 9, height: 9, borderRadius: radius.pill, backgroundColor: colors.yellow },
+  nested: { paddingLeft: space.s4 + space.s6 },
+  disabled: { opacity: 0.5 },
+  check: {
+    width: CHECK,
+    height: CHECK,
+    borderRadius: radius.pill,
+    borderWidth: 1.5,
+    borderColor: colors.tertiaryLabel,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: (size.tileIcon - CHECK) / 2 + 1,
+  },
+  // Selection is yellow: a fill with black on it (DESIGN.md "Brand").
+  checkOn: { backgroundColor: colors.yellow, borderColor: colors.yellow },
+  statusLine: { flexDirection: 'row', alignItems: 'center', gap: space.s1 },
+  actions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: -space.s3,
+    paddingLeft: textInset(size.tileIcon) - space.s2,
+    paddingRight: space.s1,
+  },
   action: {
-    alignSelf: 'flex-start',
     minHeight: touch.min,
     justifyContent: 'center',
-    marginLeft: textInset(size.tileIcon) - space.s2,
-    marginTop: -space.s3,
     paddingHorizontal: space.s2,
   },
+  more: { minWidth: touch.min, minHeight: touch.min, alignItems: 'center', justifyContent: 'center' },
   actionPressed: { opacity: 0.6 },
   undo: {
     flexDirection: 'row',

@@ -1,6 +1,6 @@
 /** The design system: screens import UI building blocks from here, not from react-native. */
 export { Card, Screen, SectionLabel } from './layout';
-export { LargeTitleScreen, TabBarInsetContext, type LargeTitleScreenProps } from './large-title-screen';
+export { LargeTitleScreen, TabBarInsetContext, type LargeTitleList, type LargeTitleScreenProps } from './large-title-screen';
 export { BlurBar, BlurTarget, type BlurTargetRef } from './blur-bar';
 export { TabBar, TabsShell } from './tab-bar';
 export { GroupedSection, Row, type RowProps } from './grouped';

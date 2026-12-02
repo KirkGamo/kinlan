@@ -12,6 +12,9 @@ import { makeStyles, radius, space, touch, useTheme } from '@/theme';
  */
 const FirstRow = createContext(true);
 
+/** For a group drawn row by row (a virtualized list): marks whether this row is the first. */
+export const FirstRowProvider = FirstRow.Provider;
+
 /** True for the first row of a group: it draws no separator above itself. */
 export function useFirstRow() {
   return useContext(FirstRow);

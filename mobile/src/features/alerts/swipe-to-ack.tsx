@@ -1,92 +1,59 @@
-import { useEffect, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { View } from 'react-native';
-import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
-import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
-import { scheduleOnRN } from 'react-native-worklets';
+import Swipeable from 'react-native-gesture-handler/ReanimatedSwipeable';
+import Animated, { interpolate, useAnimatedStyle, type SharedValue, Extrapolation } from 'react-native-reanimated';
 
 import { Icon, Text } from '@/components/ui';
 import { haptics } from '@/haptics';
-import { motion, space, makeStyles, useTheme } from '@/theme';
+import { makeStyles, space, useTheme } from '@/theme';
 
-/** Past this share of the card's width, letting go acknowledges. */
-const ACK_AT = 0.4;
-const OUT_MS = motion.small;
-const BACK_MS = motion.reducedFade;
+/** The panel revealed under the row; letting go past most of it acknowledges. */
+const PANEL = 148;
+const ACK_AT = PANEL * 0.7;
 
 /**
- * Swipe an open alert to the right to acknowledge it: a check and "Acknowledge" show underneath,
- * a tick marks the point past which letting go counts, and the card slides out. A shortcut only:
- * the row's Acknowledge button and its TalkBack action do the same. `failed` brings it back.
- * It sits inside an inset group, which clips it; the row itself must be opaque.
+ * Swipe an open alert to the right to acknowledge it: a check and "Acknowledge" show underneath
+ * and, past the threshold, letting go acknowledges (the row then leaves the list, with Undo). A
+ * shortcut only: the row's Acknowledge button and its TalkBack action do the same.
+ *
+ * Built on the gesture library's own swipeable, which hands vertical movement to the list's
+ * scroll (it only claims a drag that is clearly sideways), so a fling that starts on a row scrolls.
  */
-export function SwipeToAck({ onAck, failed = false, children }: { onAck: () => void; failed?: boolean; children: ReactNode }) {
+export function SwipeToAck({ onAck, enabled = true, children }: { onAck: () => void; enabled?: boolean; children: ReactNode }) {
+  return (
+    <Swipeable
+      enabled={enabled}
+      friction={1}
+      leftThreshold={ACK_AT}
+      overshootLeft={false}
+      dragOffsetFromLeft={14}
+      renderLeftActions={(progress) => <Under progress={progress} />}
+      onSwipeableWillOpen={() => {
+        haptics.tick();
+        onAck();
+      }}>
+      {children}
+    </Swipeable>
+  );
+}
+
+function Under({ progress }: { progress: SharedValue<number> }) {
   const styles = useStyles();
   const { colors } = useTheme();
-  const reduce = useReducedMotion();
-  const x = useSharedValue(0);
-  const width = useSharedValue(360);
-  const past = useSharedValue(false);
-
-  useEffect(() => {
-    if (failed) x.set(withTiming(0, { duration: BACK_MS }));
-  }, [failed, x]);
-
-  const pan = usePanGesture({
-    activeOffsetX: [-12, 12],
-    failOffsetY: [-10, 10], // vertical movement belongs to the list's scroll
-    onUpdate: (e) => {
-      'worklet';
-      x.set(Math.max(0, e.translationX));
-      const now = x.get() > width.get() * ACK_AT;
-      if (now !== past.get()) {
-        past.set(now);
-        if (now) scheduleOnRN(haptics.tick);
-      }
-    },
-    onDeactivate: () => {
-      'worklet';
-      if (x.get() > width.get() * ACK_AT) {
-        x.set(withTiming(width.get(), { duration: OUT_MS }));
-        scheduleOnRN(onAck);
-      } else {
-        x.set(reduce ? withTiming(0, { duration: BACK_MS }) : withSpring(0, { damping: 22, stiffness: 260 }));
-      }
-      past.set(false);
-    },
-  });
-
-  const card = useAnimatedStyle(() => ({ transform: [{ translateX: x.get() }] }));
-  const under = useAnimatedStyle(() => ({ opacity: Math.min(1, x.get() / Math.max(1, width.get() * ACK_AT)) }));
-
+  const fade = useAnimatedStyle(() => ({ opacity: interpolate(progress.get(), [0, 0.7], [0, 1], Extrapolation.CLAMP) }));
   return (
-    <View
-      onLayout={(e) => {
-        width.set(e.nativeEvent.layout.width);
-      }}>
-      <Animated.View style={[styles.under, under]} importantForAccessibility="no-hide-descendants">
+    <View style={styles.under} importantForAccessibility="no-hide-descendants">
+      <Animated.View style={[styles.label, fade]}>
         <Icon name="checkmark" size={20} color={colors.tint} weight={2.25} />
         <Text role="subheadline" color="tint" strong>
           Acknowledge
         </Text>
       </Animated.View>
-      <GestureDetector gesture={pan}>
-        <Animated.View style={card}>{children}</Animated.View>
-      </GestureDetector>
     </View>
   );
 }
 
 const useStyles = makeStyles(({ colors }) => ({
-  under: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-    backgroundColor: colors.raised,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.s2,
-    paddingHorizontal: space.card,
-  },
+  under: { width: PANEL, backgroundColor: colors.raised, justifyContent: 'center' },
+  label: { flexDirection: 'row', alignItems: 'center', gap: space.s2, paddingHorizontal: space.card },
 }));
