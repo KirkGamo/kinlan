@@ -236,7 +236,7 @@ iOS inset grouped rows (`components/ui/field.tsx`), the only text-entry primitiv
 ### Tab bar (`TabsShell`, `TabBar`)
 One JS tabs navigator for Android and the web, drawn by the same component on both.
 - **Shape:** a floating capsule 64 pt tall with fully round, continuous ends (radius 32), 16 pt from the left and right edges and 12 pt above the bottom safe-area inset (`size.tabBar`, `size.tabBarGap`).
-- **Material:** `BlurBar` (a real blur on the web; the near-opaque `bar` solid on Android), a hairline `separator` border all round, and the one soft shadow (see Materials and depth). Both appearances.
+- **Material:** `BlurBar` (a real blur on the web; an opaque `systemBackground` fill on Android), a hairline `separator` border all round, and the one soft shadow (see Materials and depth). Both appearances.
 - **Tabs:** four destinations (Overview, Devices, Alerts, Settings), each an icon over a caption2 label. The active tab sits on a 52-pt tinted pill (`tints.yellow`) with a filled icon and label in `tint`, semibold; the others are outline icons in the secondary colour. The pill springs between tabs (`motion.spring.snappy`); under Reduce Motion it cross-fades. Targets are the full tab, at least 48 dp.
 - **Badge:** Alerts carries a red count badge (99+ at most); its count is in the tab's screen-reader label.
 - **Large text:** from a font scale of 1.3 the labels drop and the icons grow a little; screen-reader labels don't change.
