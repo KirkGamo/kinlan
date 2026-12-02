@@ -481,7 +481,8 @@ export function MapView({
   const { router: r, internet: inet, pc: p } = layout;
   const centreLink = (to: { x: number; y: number }, look: CentreLook, key: string) =>
     look.link ? (
-      <Fragment key={key}>
+      // Faded with its ends: a filter that dims the router or the far node dims their link too.
+      <G key={key} opacity={Math.min(look.opacity, router.opacity)}>
         <Line
           x1={r.x}
           y1={r.y}
@@ -491,16 +492,18 @@ export function MapView({
           strokeWidth={look.link.width}
           strokeDasharray={look.link.dashed ? '6 6' : undefined}
         />
+        {/* Left of the line, where no cluster's hub sits, so the value reads as this link's. */}
         <SvgText
-          x={r.x + 6 / k}
+          x={r.x - 8 / k}
           y={(r.y + to.y) / 2 + fs / 3}
+          textAnchor="end"
           fill={look.link.textColor}
           fontSize={fs}
           fontWeight="700"
           fontFamily={FONT_FAMILY}>
           {look.link.text}
         </SvgText>
-      </Fragment>
+      </G>
     ) : null;
 
   return (
@@ -782,9 +785,11 @@ function DeviceNode({ x, y, look, pitch, k }: { x: number; y: number; look: Node
   const nameRoom = room - (word ? word.length + 3 : 0);
   const name = look.name.length > nameRoom ? `${look.name.slice(0, Math.max(1, nameRoom - 1))}…` : look.name;
   return (
-    <G opacity={look.opacity}>
+    <G>
+      {/* A solid disc under the (possibly faded) node, so links never show through it. */}
+      <Circle cx={x} cy={y} r={R} fill={colors.tertiaryGroupedBackground} />
+      <G opacity={look.opacity}>
       {look.selected ? <Circle cx={x} cy={y} r={R + 5} fill="none" stroke={colors.accent} strokeWidth={3} /> : null}
-      {/* Opaque, so the links under a node don't show through it. */}
       <Circle cx={x} cy={y} r={R} fill={colors.tertiaryGroupedBackground} stroke={look.ring} strokeWidth={2.5} />
       <G transform={`translate(${x - icon / 2} ${y - icon / 2}) scale(${icon / 24})`}>
         <IconGlyph name={DEVICE_ICONS[look.type]} color={colors.text} weight={1.75} />
@@ -803,6 +808,7 @@ function DeviceNode({ x, y, look, pitch, k }: { x: number; y: number; look: Node
           <TSpan>{name}</TSpan>
         </SvgText>
       ) : null}
+      </G>
     </G>
   );
 }
@@ -866,7 +872,10 @@ function CentreNode({
   const R = big ? GEO.router : GEO.node;
   const icon = big ? 26 : 18;
   return (
-    <G opacity={look.opacity}>
+    <G>
+      {/* A solid disc under the (possibly faded) node, so links never show through it. */}
+      <Circle cx={x} cy={y} r={R} fill={colors.tertiaryGroupedBackground} />
+      <G opacity={look.opacity}>
       {look.selected ? <Circle cx={x} cy={y} r={R + 5} fill="none" stroke={colors.accent} strokeWidth={3} /> : null}
       <Circle cx={x} cy={y} r={R} fill={colors.tertiaryGroupedBackground} stroke={look.ring} strokeWidth={2.5} />
       <G transform={`translate(${x - icon / 2} ${y - icon / 2}) scale(${icon / 24})`}>
@@ -884,6 +893,7 @@ function CentreNode({
           {label}
         </SvgText>
       ) : null}
+      </G>
     </G>
   );
 }
