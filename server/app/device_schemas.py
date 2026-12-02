@@ -14,6 +14,15 @@ class DeviceOwner(BaseModel):
     display_name: str
 
 
+class LastPing(BaseModel):
+    """The newest ping test, in short: the map colours a device's link with it while it's fresh."""
+
+    ts: datetime
+    received: int
+    loss_pct: float
+    avg_ms: float | None
+
+
 class DeviceOut(BaseModel):
     id: uuid.UUID
     site_id: uuid.UUID
@@ -47,6 +56,9 @@ class DeviceOut(BaseModel):
         "none",
         description="blocking: waiting for two scans without it; confirmed: not seen since; "
         "seen_again: seen after it was blocked",
+    )
+    last_ping: LastPing | None = Field(
+        None, description="The newest ping test, in short (the detail also has last_ping_test)"
     )
 
 
