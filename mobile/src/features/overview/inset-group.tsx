@@ -144,7 +144,7 @@ export function GroupItem({
 export function Checkmark({ on }: { on: boolean }) {
   const styles = useStyles();
   const { colors } = useTheme();
-  return <View style={styles.check}>{on ? <Icon name="checkmark" size={20} color={colors.tint} weight={2.4} /> : null}</View>;
+  return <View style={styles.check}>{on ? <Icon name="checkmark" size={20} color={colors.accentInk} weight={2.4} /> : null}</View>;
 }
 
 const useStyles = makeStyles(({ colors }) => ({
