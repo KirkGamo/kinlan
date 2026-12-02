@@ -45,8 +45,8 @@ from app.schemas import CheckupItem, CheckupOut
 STALE_AFTER = timedelta(minutes=2)  # the app's rule for "the agent PC is offline" (STALE_MS)
 RESULT_FRESH_FOR = timedelta(hours=48)  # a router check older than two daily runs isn't graded
 FIRMWARE_DUE_AFTER = timedelta(days=90)
-SCAN_INTERVAL = timedelta(minutes=5)  # the agent's default scan_interval_s (300)
-BLOCK_CONFIRM_AFTER = 2 * SCAN_INTERVAL  # two scans without a sighting
+BLOCK_CONFIRM_SCANS = 2  # scans after "I've blocked it" that must not include the device
+DONE_DEVICE_KEPT_FOR = timedelta(days=7)  # a confirmed block stays listed as Done this long
 
 VERIFIED = ("ports", "devices_reviewed", "upnp", "admin_http", "dns")
 MANUAL = tuple(k.value for k in CheckupKey)
@@ -100,20 +100,39 @@ def site_stale(site: Site, now: datetime) -> bool:
     return now - site.last_seen_at > STALE_AFTER
 
 
-def block_state(device: Device, site_last_seen: datetime | None, now: datetime) -> str:
-    """none, blocking, confirmed or seen_again.
+def block_state(device: Device) -> str:
+    """none, blocking, confirmed or seen_again, from the scans the agent sent after "I've
+    blocked it" (counted by :func:`count_block_scans`, never from upload or heartbeat times).
 
-    Seen since "I've blocked it" → seen_again. Not seen, and two scan intervals have passed
-    while the agent was reporting → confirmed (an offline agent can't confirm anything).
-    Otherwise → blocking."""
+    A scan that included the device → seen_again. Two scans without it → confirmed.
+    Otherwise → blocking (also while the agent is offline or its scans fail)."""
     if device.blocked_at is None:
         return "none"
-    if device.last_seen_at > device.blocked_at:
+    if device.block_seen_at is not None:
         return "seen_again"
-    watched_until = min(now, site_last_seen) if site_last_seen else device.blocked_at
-    if watched_until - device.blocked_at >= BLOCK_CONFIRM_AFTER:
+    if (device.block_misses or 0) >= BLOCK_CONFIRM_SCANS:
         return "confirmed"
     return "blocking"
+
+
+def count_block_scans(
+    db: Session, site_id: uuid.UUID, scanned: set[str], sent_at: datetime, now: datetime
+) -> None:
+    """Count one device scan against each blocked device of the site. Only a scan the agent
+    sent after the block counts: one already on its way when the admin tapped "I've blocked
+    it" says nothing about the router's block list."""
+    for device in db.scalars(
+        select(Device).where(
+            Device.site_id == site_id,
+            Device.blocked_at.is_not(None),
+            Device.blocked_at < sent_at,
+            Device.block_seen_at.is_(None),
+        )
+    ):
+        if device.mac in scanned:
+            device.block_seen_at = now
+        else:
+            device.block_misses = (device.block_misses or 0) + 1
 
 
 def firmware_due(tick: CheckupTick) -> datetime:
@@ -289,7 +308,7 @@ def build(db: Session, site: Site, now: datetime) -> CheckupOut:
         ).where(Device.site_id == site.id)
     ).one()
     items.append(_verified(
-        "devices_reviewed", last_scan, not review, stale,
+        "devices_reviewed", site.last_scan_at or last_scan, not review, stale,
         "Every device on the network has been reviewed.",
         f"{_plural(review, 'new device')} to review: say whose each one is in Devices.",
     ))
@@ -334,7 +353,11 @@ def build(db: Session, site: Site, now: datetime) -> CheckupOut:
         .order_by(func.coalesce(Device.reported_at, Device.blocked_at), Device.id)
     ).all()
     for device, reporter in devices:
-        items.append(_device_item(device, reporter, site.last_seen_at, now))
+        item = _device_item(device, reporter, site.scan_interval_s)
+        since = device.blocked_at or device.reported_at
+        if item.status == "done" and since is not None and now - since > DONE_DEVICE_KEPT_FOR:
+            continue  # done a week ago: off the list, so it doesn't grow forever
+        items.append(item)
 
     verified_times = [i.checked_at for i in items if i.group == "verified" and i.checked_at]
     return CheckupOut(
@@ -347,10 +370,10 @@ def build(db: Session, site: Site, now: datetime) -> CheckupOut:
 
 
 def _device_item(
-    device: Device, reporter: str | None, site_last_seen: datetime | None, now: datetime
+    device: Device, reporter: str | None, scan_interval_s: float | None
 ) -> CheckupItem:
     name = _device_name(device)
-    state = block_state(device, site_last_seen, now)
+    state = block_state(device)
     if device.reported_at is None:
         who = "Not recognised."
     else:
@@ -361,7 +384,9 @@ def _device_item(
             "Blocked, confirmed: the scans haven't seen it since you blocked it."
         )
     elif state == "blocking":
-        status, summary = "attention", f"{who} Blocking: waiting for two scans without it."
+        minutes = round(BLOCK_CONFIRM_SCANS * (scan_interval_s or 300) / 60)
+        status = "attention"
+        summary = f"{who} Blocking: waiting for two scans without it (about {minutes} min)."
     elif state == "seen_again":
         status = "attention"
         summary = "Still on the network after it was blocked: try the steps again."

@@ -350,8 +350,13 @@ def test_trusting_a_reported_device_clears_the_report(client, ana, agent, home):
         alert = db.scalar(select(Alert).where(Alert.type == "device_reported"))
         assert alert.resolved_at is not None
     assert f"reported:{phone}" not in items(get_checkup(client, ana, home["id"]))
-    # A new report after that is a new open report, with its own alert.
-    client.post(f"{API}/devices/{phone}/report", headers=ana.h)
+    # A trusted device can't be reported.
+    r = client.post(f"{API}/devices/{phone}/report", headers=ana.h)
+    assert r.status_code == 409 and r.json()["error"]["code"] == "device_trusted"
+    assert r.json()["error"]["message"] == "This device is already marked as trusted."
+    # Untrusted again, a new report is a new open report, with its own alert.
+    client.patch(f"{API}/devices/{phone}", json={"trusted": False}, headers=ana.h)
+    assert client.post(f"{API}/devices/{phone}/report", headers=ana.h).status_code == 200
     with get_session_factory()() as db:
         assert len(db.scalars(select(Alert).where(Alert.type == "device_reported")).all()) == 2
 
@@ -360,21 +365,32 @@ def test_trusting_a_reported_device_clears_the_report(client, ana, agent, home):
 
 
 def test_block_state_rules():
-    t0 = datetime(2026, 12, 1, 10, 0, tzinfo=UTC)
-    dev = SimpleNamespace(blocked_at=None, last_seen_at=t0)
-    assert checkup.block_state(dev, t0, t0) == "none"
-    dev.blocked_at = t0 + timedelta(seconds=1)
-    later = t0 + timedelta(minutes=9)
-    assert checkup.block_state(dev, later, later) == "blocking"  # under two scans
-    later = t0 + timedelta(minutes=11)
-    assert checkup.block_state(dev, later, later) == "confirmed"
-    # The agent went quiet just after the block: nothing confirmed it's gone.
-    assert checkup.block_state(dev, t0 + timedelta(minutes=2), later) == "blocking"
-    dev.last_seen_at = t0 + timedelta(minutes=5)  # a scan saw it after the block
-    assert checkup.block_state(dev, later, later) == "seen_again"
+    dev = SimpleNamespace(blocked_at=None, block_seen_at=None, block_misses=0)
+    assert checkup.block_state(dev) == "none"
+    dev.blocked_at = datetime(2026, 12, 1, 10, 0, tzinfo=UTC)
+    assert checkup.block_state(dev) == "blocking"
+    dev.block_misses = 1
+    assert checkup.block_state(dev) == "blocking"  # one scan isn't enough
+    dev.block_misses = 2
+    assert checkup.block_state(dev) == "confirmed"
+    dev.block_seen_at = dev.blocked_at + timedelta(minutes=5)  # a later scan saw it
+    assert checkup.block_state(dev) == "seen_again"
 
 
-def test_guided_block_through_the_api(client, ana, jun, agent, home):
+def scan_batch(client, agent, devices, sent_at=None):
+    body = batch(netinfo={"gateway": "192.168.1.1"}, devices=scan(*devices),
+                 scan_interval_s=120)
+    if sent_at is not None:
+        body["sent_at"] = iso(sent_at)
+    r = client.post(f"{API}/agent/ingest", json=body, headers=agent["h"])
+    assert r.status_code == 200, r.text
+
+
+def state(client, who, device_id):
+    return client.get(f"{API}/devices/{device_id}", headers=who.h).json()["block_state"]
+
+
+def test_guided_block_is_confirmed_by_scans_not_uploads(client, ana, jun, agent, home):
     ids = seeded(client, agent)
     phone = ids[PHONE[0]]
     join(client, ana, home["circle_id"], jun)
@@ -382,31 +398,69 @@ def test_guided_block_through_the_api(client, ana, jun, agent, home):
     assert client.post(
         f"{API}/devices/{phone}/block", json={"blocked": True}, headers=jun.h
     ).status_code == 403  # viewers report; owners and admins block
+    before = datetime.now(UTC) - timedelta(seconds=5)
     r = client.post(f"{API}/devices/{phone}/block", json={"blocked": True}, headers=ana.h)
     assert r.status_code == 200, r.text
     assert r.json()["block_state"] == "blocking" and r.json()["blocked_at"]
-    assert "Blocking" in items(get_checkup(client, ana, home["id"]))[f"reported:{phone}"]["summary"]
 
-    # Two scan intervals later, with the agent reporting and the phone not seen: confirmed.
+    # A scan already on its way when the block was recorded doesn't count either way.
+    scan_batch(client, agent, (ROUTER, PC, PHONE), sent_at=before)
+    assert state(client, ana, phone) == "blocking"
+    # Heartbeats without a scan don't confirm anything, however much time passes.
     with get_session_factory()() as db:
-        device = db.get(Device, uuid.UUID(phone))
-        device.blocked_at = datetime.now(UTC) - timedelta(minutes=12)
-        device.last_seen_at = device.blocked_at - timedelta(minutes=1)
+        db.get(Device, uuid.UUID(phone)).blocked_at = datetime.now(UTC) - timedelta(hours=1)
         db.commit()
-    ingest(client, agent, netinfo={"gateway": "192.168.1.1"}, devices=scan(ROUTER, PC))
-    assert client.get(f"{API}/devices/{phone}", headers=jun.h).json()["block_state"] == "confirmed"
-    body = get_checkup(client, ana, home["id"])
-    item = items(body)[f"reported:{phone}"]
+    ingest(client, agent, samples=[])
+    assert state(client, ana, phone) == "blocking"
+    summary_text = items(get_checkup(client, ana, home["id"]))[f"reported:{phone}"]["summary"]
+    assert "Blocking" in summary_text and "about 4 min" in summary_text  # 2 x 120 s
+
+    # Two scans without the phone: confirmed.
+    scan_batch(client, agent, (ROUTER, PC))
+    assert state(client, jun, phone) == "blocking"
+    scan_batch(client, agent, (ROUTER, PC))
+    assert state(client, jun, phone) == "confirmed"
+    item = items(get_checkup(client, ana, home["id"]))[f"reported:{phone}"]
     assert item["status"] == "done" and "confirmed" in item["summary"]
 
-    # Seen again by a scan: still on the network.
-    ingest(client, agent, netinfo={"gateway": "192.168.1.1"}, devices=scan(ROUTER, PC, PHONE))
-    assert client.get(f"{API}/devices/{phone}", headers=ana.h).json()["block_state"] == "seen_again"
+    # "Try the steps again" restarts it; a later scan that includes it: still on the network.
+    client.post(f"{API}/devices/{phone}/block", json={"blocked": True}, headers=ana.h)
+    assert state(client, ana, phone) == "blocking"
+    scan_batch(client, agent, (ROUTER, PC, PHONE))
+    assert state(client, ana, phone) == "seen_again"
+    scan_batch(client, agent, (ROUTER, PC))  # gone later: stays seen_again until retried
+    assert state(client, ana, phone) == "seen_again"
     assert items(get_checkup(client, ana, home["id"]))[f"reported:{phone}"]["status"] == "attention"
 
     # Undo clears it.
     r = client.post(f"{API}/devices/{phone}/block", json={"blocked": False}, headers=ana.h)
     assert r.json()["block_state"] == "none" and r.json()["blocked_at"] is None
+    with get_session_factory()() as db:
+        site = db.get(Site, uuid.UUID(home["id"]))
+        assert site.scan_interval_s == 120 and site.last_scan_at is not None
+
+
+def test_done_device_items_leave_the_checkup_after_a_week(client, ana, agent, home):
+    ids = seeded(client, agent)
+    phone = ids[PHONE[0]]
+    client.post(f"{API}/devices/{phone}/report", headers=ana.h)
+    with get_session_factory()() as db:
+        device = db.get(Device, uuid.UUID(phone))
+        device.blocked_at = datetime.now(UTC) - timedelta(days=6)
+        device.block_misses = 2
+        db.commit()
+    body = get_checkup(client, ana, home["id"])
+    assert items(body)[f"reported:{phone}"]["status"] == "done" and body["total"] == 10
+    with get_session_factory()() as db:
+        db.get(Device, uuid.UUID(phone)).blocked_at = datetime.now(UTC) - timedelta(days=8)
+        db.commit()
+    body = get_checkup(client, ana, home["id"])
+    assert f"reported:{phone}" not in items(body) and body["total"] == 9
+    # Still needing attention, however old: it stays.
+    with get_session_factory()() as db:
+        db.get(Device, uuid.UUID(phone)).block_misses = 0
+        db.commit()
+    assert items(get_checkup(client, ana, home["id"]))[f"reported:{phone}"]["status"] == "attention"
 
 
 def test_blocking_validates_its_body(client, ana, agent, home):

@@ -87,8 +87,6 @@ def _out(
     risky: int,
     agents: set[str] = frozenset(),
     reporter: str | None = None,
-    site_seen: datetime | None = None,
-    now: datetime | None = None,
 ) -> dict:
     return {
         "id": d.id,
@@ -113,7 +111,7 @@ def _out(
         "reported_by_name": reporter if d.reported_at else None,
         "reported_at": d.reported_at,
         "blocked_at": d.blocked_at,
-        "block_state": checkup.block_state(d, site_seen, now or datetime.now(UTC)),
+        "block_state": checkup.block_state(d),
     }
 
 
@@ -156,15 +154,9 @@ def list_devices(
     risky = _risky_counts(db, [d.id for d, _ in rows])
     agents = _agent_names(db, site.id)
     names = _reporters(db, [d for d, _ in rows])
-    now = datetime.now(UTC)
     return DeviceList(
         items=[
-            DeviceOut(
-                **_out(
-                    d, u, risky.get(d.id, 0), agents, names.get(d.reported_by),
-                    site.last_seen_at, now,
-                )
-            )
+            DeviceOut(**_out(d, u, risky.get(d.id, 0), agents, names.get(d.reported_by)))
             for d, u in rows
         ]
     )
@@ -182,7 +174,6 @@ def _detail(db: DB, d: Device) -> DeviceDetail:
     last = db.scalars(
         select(PingTest).where(PingTest.device_id == d.id).order_by(PingTest.ts.desc()).limit(1)
     ).first()
-    site = db.get(Site, d.site_id)
     return DeviceDetail(
         **_out(
             d,
@@ -190,7 +181,6 @@ def _detail(db: DB, d: Device) -> DeviceDetail:
             sum(is_risky(p.port) for p in ports),
             _agent_names(db, d.site_id),
             _reporters(db, [d]).get(d.reported_by),
-            site.last_seen_at,
         ),
         risky_ports=[
             PortFindingOut(
@@ -290,13 +280,23 @@ def _review(
 def report_device(device_id: uuid.UUID, user: CurrentUser, db: DB) -> DeviceDetail:
     """Report a device you don't recognise. Any member, viewers included. The device is tagged
     with who reported it and the Circle's owners and admins get one alert; reporting a device
-    that's already reported changes nothing."""
+    that's already reported changes nothing, and a trusted device can't be reported (409)."""
     device = require_device(db, user, device_id, Role.viewer)
-    if device.reported_at is None:
-        now = datetime.now(UTC)
-        device.reported_by, device.reported_at = user.id, now
+    if device.trusted:
+        raise ApiError(409, "device_trusted", "This device is already marked as trusted.")
+    now = datetime.now(UTC)
+    # Only the request that sets the report raises the alert, even when two arrive at once.
+    claimed = db.scalar(
+        update(Device)
+        .where(Device.id == device.id, Device.reported_at.is_(None))
+        .values(reported_by=user.id, reported_at=now)
+        .returning(Device.id)
+    )
+    if claimed is not None:
+        db.refresh(device)
         alerts.device_reported(db, db.get(Site, device.site_id), device, user.display_name, now)
-        db.commit()
+    db.commit()
+    db.refresh(device)
     return _detail(db, device)
 
 
@@ -309,6 +309,7 @@ def block_device(
     Owners and admins. Blocking again restarts the confirmation."""
     device = require_device(db, user, device_id, Role.admin)
     device.blocked_at = datetime.now(UTC) if body.blocked else None
+    device.block_misses, device.block_seen_at = 0, None
     db.commit()
     return _detail(db, device)
 

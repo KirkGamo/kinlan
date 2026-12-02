@@ -175,6 +175,10 @@ def _store_devices(db: DB, site: Site, body: IngestIn, now: datetime) -> tuple[i
         .where(Device.site_id == site.id, Device.last_seen_at < now - offline_after)
         .values(online=False)
     )
+    site.last_scan_at = now
+    if body.scan_interval_s:
+        site.scan_interval_s = body.scan_interval_s
+    checkup.count_block_scans(db, site.id, {d.mac for d in body.devices}, body.sent_at, now)
     return len(body.devices), new
 
 

@@ -3,7 +3,8 @@
 - security_checks: the latest UPnP, router-HTTP-admin and DNS result per site (upserted).
 - checkup_ticks: manual items an owner or admin marked as done.
 - devices.reported_by / reported_at: "I don't recognise this"; devices.blocked_at: "I've
-  blocked it" on the router, which the scans then confirm.
+  blocked it" on the router, which the scans then confirm (block_misses, block_seen_at).
+- sites.last_scan_at / scan_interval_s: the newest device scan and the agent's scan interval.
 
 Revision ID: 0005
 Revises: 0004
@@ -78,6 +79,16 @@ def upgrade() -> None:
     op.add_column("devices", sa.Column("reported_by", sa.UUID(), nullable=True))
     op.add_column("devices", sa.Column("reported_at", sa.DateTime(timezone=True), nullable=True))
     op.add_column("devices", sa.Column("blocked_at", sa.DateTime(timezone=True), nullable=True))
+    op.add_column(
+        "devices",
+        sa.Column("block_misses", sa.Integer(), server_default=sa.text("0"), nullable=False),
+    )
+    op.add_column(
+        "devices", sa.Column("block_seen_at", sa.DateTime(timezone=True), nullable=True)
+    )
+    op.add_column("sites", sa.Column("last_scan_at", sa.DateTime(timezone=True), nullable=True))
+    op.add_column("sites", sa.Column("scan_interval_s", sa.Float(), nullable=True))
+    op.create_index("ix_devices_reported_by", "devices", ["reported_by"])
     op.create_foreign_key(
         op.f("fk_devices_reported_by_users"),
         "devices",
@@ -90,6 +101,11 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.drop_constraint(op.f("fk_devices_reported_by_users"), "devices", type_="foreignkey")
+    op.drop_index("ix_devices_reported_by", table_name="devices")
+    op.drop_column("sites", "scan_interval_s")
+    op.drop_column("sites", "last_scan_at")
+    op.drop_column("devices", "block_seen_at")
+    op.drop_column("devices", "block_misses")
     op.drop_column("devices", "blocked_at")
     op.drop_column("devices", "reported_at")
     op.drop_column("devices", "reported_by")

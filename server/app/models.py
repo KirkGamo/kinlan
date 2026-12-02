@@ -221,6 +221,9 @@ class Site(Base):
     cidr: Mapped[str | None] = mapped_column(String(43))
     gateway_ip: Mapped[str | None] = mapped_column(INET)
     created_at: Mapped[datetime] = _ts(default=True)
+    # The newest upload that carried a device scan, and how often the agent says it scans.
+    last_scan_at: Mapped[datetime | None] = _ts(nullable=True)
+    scan_interval_s: Mapped[float | None] = mapped_column(Float)
 
     __table_args__ = (Index("ix_sites_circle_id", "circle_id"),)
 
@@ -287,10 +290,17 @@ class Device(Base):
     # A member tapped "I don't recognise this"; cleared when the device is marked trusted.
     reported_by: Mapped[uuid.UUID | None] = _fk("users.id", nullable=True, ondelete="SET NULL")
     reported_at: Mapped[datetime | None] = _ts(nullable=True)
-    # An admin said "I've blocked it" on the router; the scans then confirm it's gone.
+    # An admin said "I've blocked it" on the router; the scans then confirm it's gone. Only
+    # scans the agent sent after blocked_at count: block_misses is how many didn't include the
+    # device, block_seen_at when one did.
     blocked_at: Mapped[datetime | None] = _ts(nullable=True)
+    block_misses: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    block_seen_at: Mapped[datetime | None] = _ts(nullable=True)
 
-    __table_args__ = (UniqueConstraint("site_id", "mac", name="uq_devices_site_id_mac"),)
+    __table_args__ = (
+        UniqueConstraint("site_id", "mac", name="uq_devices_site_id_mac"),
+        Index("ix_devices_reported_by", "reported_by"),
+    )
 
 
 class PingSample(Base):
