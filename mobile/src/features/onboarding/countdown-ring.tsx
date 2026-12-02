@@ -27,7 +27,7 @@ export function CountdownRing({ secondsLeft, total }: { secondsLeft: number; tot
           cx={SIZE / 2}
           cy={SIZE / 2}
           r={R}
-          stroke={colors.tint}
+          stroke={colors.accent}
           strokeWidth={STROKE}
           strokeLinecap="round"
           fill="none"

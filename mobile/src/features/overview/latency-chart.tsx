@@ -27,7 +27,7 @@ const start = (iso: string, range: ChartRange) => {
 };
 
 /**
- * Connection over time (briefs.md section 1): internet (tint, solid, with a fade) and router
+ * Connection over time (briefs.md section 1): internet (yellow, solid, with a fade) and router
  * (grey, dashed) told apart by line style and labels, outages shaded red, on hairline gridlines
  * labelled in ms. Drag across it (or
  * hover on web) for a crosshair and that time's readout. Overview shows 24 hours; Site detail
@@ -95,8 +95,8 @@ export function LatencyChart({
           <Svg width={width} height={H + PAD_TOP} {...described(model.label)}>
             <Defs>
               <LinearGradient id="fade" x1="0" y1="0" x2="0" y2="1">
-                <Stop offset="0" stopColor={colors.tint} stopOpacity={dark ? 0.3 : 0.2} />
-                <Stop offset="1" stopColor={colors.tint} stopOpacity={0} />
+                <Stop offset="0" stopColor={colors.accent} stopOpacity={dark ? 0.3 : 0.2} />
+                <Stop offset="1" stopColor={colors.accent} stopOpacity={0} />
               </LinearGradient>
             </Defs>
             {model.outages.map((o) => (
@@ -107,11 +107,11 @@ export function LatencyChart({
             ))}
             <Path d={model.area} fill="url(#fade)" />
             <Path d={model.routerPath} fill="none" stroke={colors.text2} strokeWidth={2} strokeDasharray="5 5" strokeLinecap="round" />
-            <Path d={model.internetPath} fill="none" stroke={colors.tint} strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" />
+            <Path d={model.internetPath} fill="none" stroke={colors.accent} strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" />
             {cursor ? (
               <>
                 <Line x1={cursor.x} x2={cursor.x} y1={PAD_TOP} y2={H + PAD_TOP} stroke={colors.secondaryLabel} strokeWidth={1} />
-                <Circle cx={cursor.x} cy={cursor.internet?.v != null ? model.y(cursor.internet.v) : H + PAD_TOP - 6} r={5} fill={cursor.internet?.v != null ? colors.tint : colors.red} stroke={colors.secondaryGroupedBackground} strokeWidth={2} />
+                <Circle cx={cursor.x} cy={cursor.internet?.v != null ? model.y(cursor.internet.v) : H + PAD_TOP - 6} r={5} fill={cursor.internet?.v != null ? colors.accent : colors.red} stroke={colors.secondaryGroupedBackground} strokeWidth={2} />
               </>
             ) : null}
           </Svg>
@@ -168,7 +168,7 @@ function Legend({ dashed, label }: { dashed: boolean; label: string }) {
   return (
     <View style={styles.legendItem}>
       <Svg width={18} height={6} {...decorative}>
-        <Line x1={0} x2={18} y1={3} y2={3} stroke={dashed ? colors.text2 : colors.tint} strokeWidth={dashed ? 2 : 3} strokeDasharray={dashed ? '4 3' : undefined} />
+        <Line x1={0} x2={18} y1={3} y2={3} stroke={dashed ? colors.text2 : colors.accent} strokeWidth={dashed ? 2 : 3} strokeDasharray={dashed ? '4 3' : undefined} />
       </Svg>
       <Text role="caption1" color="text2">{label}</Text>
     </View>

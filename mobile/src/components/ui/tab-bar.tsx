@@ -132,7 +132,7 @@ export function TabBar({ state, emitter, navigateToTab, badges }: BottomTabBarPr
             if (!spec) return null;
             const focused = state.index === i;
             const badge = badges?.[route.name] ?? 0;
-            const color = focused ? colors.tint : colors.text2;
+            const color = focused ? colors.accentInk : colors.text2;
             const onPress = () => {
               const event = emitter.emit({ type: 'tabPress', target: route.key, canPreventDefault: true });
               if (focused || event.defaultPrevented) return;
@@ -161,7 +161,7 @@ export function TabBar({ state, emitter, navigateToTab, badges }: BottomTabBarPr
                   ) : null}
                 </View>
                 {labels ? (
-                  <Text role="caption2" color={focused ? 'tint' : 'text2'} strong={focused} numberOfLines={1}>
+                  <Text role="caption2" color={focused ? 'accentInk' : 'text2'} strong={focused} numberOfLines={1}>
                     {spec.label}
                   </Text>
                 ) : null}
@@ -174,7 +174,7 @@ export function TabBar({ state, emitter, navigateToTab, badges }: BottomTabBarPr
   );
 }
 
-const useStyles = makeStyles(({ colors, tints, dark }) => ({
+const useStyles = makeStyles(({ colors, dark }) => ({
   // The shadow lives on an outer layer: the material clips to the capsule and would cut it off.
   float: {
     position: 'absolute',
@@ -201,7 +201,7 @@ const useStyles = makeStyles(({ colors, tints, dark }) => ({
     height: size.tabPill,
     borderRadius: size.tabPill / 2,
     borderCurve: 'continuous',
-    backgroundColor: tints.yellow,
+    backgroundColor: colors.accentFill,
   },
   tab: { flex: 1, minWidth: touch.min, minHeight: touch.min, alignItems: 'center', justifyContent: 'center', gap: 2 },
   pressed: { opacity: 0.6 },

@@ -111,8 +111,8 @@ export function Loader({
 }) {
   const styles = useStyles();
   const { colors } = useTheme();
-  // Yellow dots on a dark ground; amber on light, where yellow would vanish on white.
-  const dot = color ?? colors.tint;
+  // Yellow dots in both appearances; the label and the slow hint say what is happening.
+  const dot = color ?? colors.accent;
   const dots = (
     <View style={styles.loader} accessibilityRole="progressbar" accessibilityLabel={label}>
       {[0, 1, 2, 3, 4].map((i) => (
@@ -132,7 +132,7 @@ export function Loader({
 const useStyles = makeStyles(({ colors }) => ({
   wordmark: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'center', gap: space.s1 },
   kin: { fontFamily: FONT_FAMILY, fontWeight: '700', color: colors.text },
-  lan: { fontFamily: FONT_FAMILY, fontWeight: '700', color: colors.tint },
+  lan: { fontFamily: FONT_FAMILY, fontWeight: '700', color: colors.accent },
   loader: { flexDirection: 'row', gap: 6, alignItems: 'center', justifyContent: 'center' },
   dot: { width: 8, height: 8, borderRadius: 4 },
   dotStill: { opacity: 0.8 },

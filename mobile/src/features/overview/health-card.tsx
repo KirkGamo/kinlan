@@ -21,7 +21,7 @@ const ARC_LENGTH = 126; // half of a 40-unit circle, rounded up so the end cap i
 const SWEEP_MS = 1_100;
 
 /**
- * Health grade (briefs.md section 1) as an inset group: a gauge whose arc sweeps (in tint) while
+ * Health grade (briefs.md section 1) as an inset group: a gauge whose arc sweeps (in yellow) while
  * the score counts up, the largest reason, and a "Why this grade?" row that lists every deduction
  * as rows in place. The grading scale is the group's footer.
  */
@@ -64,7 +64,7 @@ export function HealthCard({
           <AnimatedPath
             d={ARC}
             fill="none"
-            stroke={colors.tint}
+            stroke={colors.accent}
             strokeWidth={10}
             strokeLinecap="round"
             strokeDasharray={`${ARC_LENGTH} ${ARC_LENGTH}`}
@@ -88,7 +88,7 @@ export function HealthCard({
       <GroupItem
         title={open ? 'Hide the reasons' : 'Why this grade?'}
         chevron={false}
-        end={<Icon name={open ? 'chevronUp' : 'chevronDown'} size={16} color={colors.tint} weight={2.4} />}
+        end={<Icon name={open ? 'chevronUp' : 'chevronDown'} size={16} color={colors.accentInk} weight={2.4} />}
         onPress={() => setOpen((o) => !o)}
         accessibilityState={{ expanded: open }}
       />

@@ -99,7 +99,7 @@ export function Row({
     <View style={[styles.row, pressed && styles.pressed]}>
       {icon ? (
         <View style={[styles.tile, { backgroundColor: tile ?? colors.raised }]}>
-          <Icon name={icon} size={19} color={tile ? colors.onTile : colors.tint} weight={1.75} />
+          <Icon name={icon} size={19} color={tile ? colors.onTile : colors.accentInk} weight={1.75} />
         </View>
       ) : null}
       <View style={styles.text}>

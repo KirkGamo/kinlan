@@ -201,7 +201,7 @@ function Action({
       accessibilityHint={hint}
       accessibilityState={{ disabled }}
       style={({ pressed }) => [styles.action, pressed && styles.pressed, disabled && styles.disabled]}>
-      <Icon name={icon} size={20} color={colors.tint} weight={1.75} />
+      <Icon name={icon} size={20} color={colors.accentInk} weight={1.75} />
       <View style={styles.text}>
         <Text role="body">{title}</Text>
         <Text role="footnote" color="text2">

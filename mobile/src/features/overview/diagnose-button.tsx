@@ -7,8 +7,8 @@ const HEIGHT = 34;
 
 /**
  * Diagnose in the nav bar (plan section 3): a compact tinted button that stays put while the
- * large title collapses. The glyph is in `tint`; the word is in the label colour, since amber text
- * on the yellow-tinted fill over the grey ground measures about 4.1:1 in light, under 4.5:1.
+ * large title collapses. The glyph is in `accentInk` (black in light, yellow in dark), since bright
+ * yellow on the pale yellow fill would fail 3:1; the word is in the label colour.
  * Drawn 34 pt tall, it reaches the 44/48 target with hit slop.
  */
 export function DiagnoseButton({ onPress, canRun }: { onPress: () => void; canRun: boolean }) {
@@ -22,7 +22,7 @@ export function DiagnoseButton({ onPress, canRun }: { onPress: () => void; canRu
       accessibilityHint={canRun ? 'Runs the six checks to find where the network breaks' : 'Shows the last check of where the network breaks'}
       hitSlop={{ top: (touch.min - HEIGHT) / 2, bottom: (touch.min - HEIGHT) / 2, left: space.s1, right: space.s1 }}
       style={({ pressed }) => [styles.button, pressed && styles.pressed]}>
-      <Icon name="pulse" size={18} color={colors.tint} weight={2.25} />
+      <Icon name="pulse" size={18} color={colors.accentInk} weight={2.25} />
       <Text role="subheadline" strong>
         Diagnose
       </Text>

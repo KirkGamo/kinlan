@@ -69,7 +69,7 @@ export function SiteHeader({
               <Text role="subheadline" color={many ? 'text' : 'text2'} numberOfLines={1} shrink>
                 {site.name}
               </Text>
-              {many ? <Icon name="chevronDown" size={14} color={colors.tint} weight={2.4} /> : null}
+              {many ? <Icon name="chevronDown" size={14} color={colors.accentInk} weight={2.4} /> : null}
               <Text role="subheadline" color="text2" tabular numberOfLines={1} shrink>
                 {` · ${sub}`}
               </Text>
@@ -88,7 +88,7 @@ export function SiteHeader({
               </Text>
               {many ? (
                 <View style={styles.switchGlyph}>
-                  <Icon name="chevronDown" size={20} color={colors.tint} weight={2.4} />
+                  <Icon name="chevronDown" size={20} color={colors.accentInk} weight={2.4} />
                 </View>
               ) : null}
             </Pressable>
