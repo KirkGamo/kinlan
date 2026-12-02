@@ -298,6 +298,89 @@ def test_outsiders_cannot_see_or_touch_alerts(client, ana, eve, home):
         assert r.status_code == 404, path
 
 
+def _add(site_id, type_, minutes_ago=0, **extra) -> str:
+    with get_session_factory()() as db:
+        alert = Alert(
+            site_id=site_id,
+            type=type_,
+            severity="warning",
+            title=type_,
+            body="b",
+            created_at=datetime.now(UTC) - timedelta(minutes=minutes_ago),
+            **extra,
+        )
+        db.add(alert)
+        db.commit()
+        return str(alert.id)
+
+
+def _join(client, owner, circle_id, person, role):
+    code = client.post(
+        f"{API}/circles/{circle_id}/invites", json={"role": role}, headers=owner.h
+    ).json()["code"]
+    assert client.post(f"{API}/invites/accept", json={"code": code}, headers=person.h).is_success
+
+
+def test_every_alert_type_has_a_kind():
+    raised = {"new_device", "device_reported", "risky_port", "unreachable", "back_online",
+              "high_latency", "packet_loss"}
+    assert set(alerts.KIND_OF) == raised
+    assert alerts.types_of("speed") == ["high_latency", "packet_loss"]
+
+
+def test_alerts_filter_by_kind_and_count_open_ones(client, ana, home):
+    for i, type_ in enumerate(
+        ["unreachable", "back_online", "high_latency", "high_latency", "packet_loss",
+         "new_device", "device_reported", "risky_port"]
+    ):
+        _add(home["id"], type_, minutes_ago=i)
+    _add(home["id"], "high_latency", minutes_ago=20, acked_at=datetime.now(UTC))  # not open
+    _add(home["id"], "unreachable", minutes_ago=21, resolved_at=datetime.now(UTC))  # not open
+    url = f"{API}/sites/{home['id']}/alerts"
+    everything = client.get(url, headers=ana.h).json()
+    assert everything["counts"] == {
+        "all": 8, "internet": 2, "speed": 3, "devices": 2, "security": 1
+    }
+    assert {a["type"]: a["kind"] for a in everything["items"]}["risky_port"] == "security"
+    speed = client.get(f"{url}?kind=speed&limit=2", headers=ana.h).json()
+    assert [a["kind"] for a in speed["items"]] == ["speed", "speed"] and speed["next_cursor"]
+    rest = client.get(f"{url}?kind=speed&cursor={speed['next_cursor']}", headers=ana.h).json()
+    assert len(rest["items"]) == 2 and rest["next_cursor"] is None  # the acked one too
+    assert speed["counts"] == everything["counts"]  # counts ignore the filters
+    open_speed = client.get(f"{url}?kind=speed&status=open", headers=ana.h).json()
+    assert len(open_speed["items"]) == 3
+    assert client.get(f"{url}?kind=loud", headers=ana.h).status_code == 400
+
+
+def test_acknowledging_many_skips_device_alerts_and_other_sites(client, ana, jun, eve, home):
+    _join(client, ana, home["circle_id"], jun, "viewer")
+    slow = [_add(home["id"], "high_latency", minutes_ago=i) for i in range(10)]
+    new = _add(home["id"], "new_device")
+    done = _add(home["id"], "packet_loss", resolved_at=datetime.now(UTC))
+    theirs_circle = client.post(f"{API}/circles", json={"name": "Eve's"}, headers=eve.h).json()
+    theirs = client.post(
+        f"{API}/circles/{theirs_circle['id']}/sites", json={"name": "Dorm"}, headers=eve.h
+    ).json()
+    foreign = _add(theirs["id"], "high_latency")
+    url = f"{API}/sites/{home['id']}/alerts/ack"
+    body = {"ids": [*slow, new, done, foreign, slow[0]]}
+    assert client.post(url, json=body, headers=jun.h).status_code == 403  # viewers can't
+    assert client.post(url, json=body, headers=eve.h).status_code == 404  # not her site
+    r = client.post(url, json=body, headers=ana.h)
+    assert r.status_code == 200 and r.json() == {"acked": 10}
+    assert client.post(url, json=body, headers=ana.h).json() == {"acked": 0}  # harmless twice
+    counts = client.get(f"{API}/sites/{home['id']}/alerts", headers=ana.h).json()["counts"]
+    assert counts["speed"] == 0 and counts["devices"] == 1
+    with get_session_factory()() as db:
+        assert db.get(Alert, foreign).acked_at is None  # Eve's alert is untouched
+        assert str(db.get(Alert, slow[0]).acked_by) == ana.id
+    eve_url = f"{API}/sites/{theirs['id']}/alerts/ack"
+    assert client.post(eve_url, json={"ids": slow}, headers=eve.h).json() == {"acked": 0}
+    assert client.post(url, json={"ids": []}, headers=ana.h).status_code == 400
+    too_many = {"ids": [slow[0]] * 201}
+    assert client.post(url, json=too_many, headers=ana.h).status_code == 400
+
+
 # ---------------------------------------------------------------- jobs
 
 

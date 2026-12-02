@@ -3,18 +3,23 @@
 A phone registers its Expo push token after sign-in and removes it on sign-out. The switches
 belong to the member in one Circle: outages, new devices and risky ports buzz by default; slow
 internet and lost data stay in the app unless the member turns them on (briefs.md section 5).
+A member can also mute one kind for a while (`mute: {kind, until}`): the alerts still list in the
+app, but nothing buzzes until that time.
 """
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Response
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
+from app.alerts import KINDS, AlertKind
 from app.authz import require_role
 from app.deps import DB, CurrentUser
-from app.models import PushToken, Role
+from app.errors import ApiError
+from app.models import Membership, PushToken, Role
+from app.push import MUTE
 from app.schemas import ErrorOut
 
 router = APIRouter(
@@ -40,6 +45,18 @@ class PushTokenOut(BaseModel):
     platform: str
 
 
+MAX_MUTE = timedelta(days=30)
+
+
+class MutedUntil(BaseModel):
+    """When each kind of alert may buzz again; null when it isn't muted (or the mute ended)."""
+
+    internet: datetime | None = None
+    speed: datetime | None = None
+    devices: datetime | None = None
+    security: datetime | None = None
+
+
 class NotificationSwitches(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -47,6 +64,12 @@ class NotificationSwitches(BaseModel):
     new_devices: bool = Field(description="Someone new joined the network")
     security: bool = Field(description="A risky port is open on a device")
     performance: bool = Field(description="Slow internet or lost data")
+    muted_until: MutedUntil = Field(default_factory=MutedUntil)
+
+
+class MuteIn(BaseModel):
+    kind: AlertKind
+    until: datetime = Field(description="With a time zone; in the future and within 30 days")
 
 
 class NotificationPatch(BaseModel):
@@ -54,6 +77,8 @@ class NotificationPatch(BaseModel):
     new_devices: bool | None = None
     security: bool | None = None
     performance: bool | None = None
+    mute: MuteIn | None = None
+    unmute: AlertKind | None = None
 
 
 FIELDS = {
@@ -88,8 +113,15 @@ def remove_token(token: str, user: CurrentUser, db: DB) -> Response:
     return Response(status_code=204)
 
 
-def _switches(m) -> NotificationSwitches:
-    return NotificationSwitches(**{k: getattr(m, v) for k, v in FIELDS.items()})
+def _switches(m: Membership) -> NotificationSwitches:
+    now = datetime.now(UTC)
+    muted = {}
+    for kind in KINDS:
+        until = getattr(m, MUTE[kind])
+        muted[kind] = until if until is not None and until > now else None
+    return NotificationSwitches(
+        **{k: getattr(m, v) for k, v in FIELDS.items()}, muted_until=MutedUntil(**muted)
+    )
 
 
 @router.get("/circles/{circle_id}/notifications", response_model=NotificationSwitches)
@@ -102,9 +134,19 @@ def get_switches(circle_id: uuid.UUID, user: CurrentUser, db: DB) -> Notificatio
 def update_switches(
     circle_id: uuid.UUID, body: NotificationPatch, user: CurrentUser, db: DB
 ) -> NotificationSwitches:
-    """Change your own push switches; any member can, viewers included."""
+    """Change your own push switches and mutes; any member can, viewers included."""
     membership = require_role(db, user, circle_id, Role.viewer)
-    for field, value in body.model_dump(exclude_unset=True, exclude_none=True).items():
+    changes = body.model_dump(exclude_unset=True, exclude_none=True, exclude={"mute", "unmute"})
+    for field, value in changes.items():
         setattr(membership, FIELDS[field], value)
+    if body.unmute:
+        setattr(membership, MUTE[body.unmute], None)
+    if body.mute:
+        until, now = body.mute.until, datetime.now(UTC)
+        if until.tzinfo is None:
+            raise ApiError(400, "bad_mute", "Give the mute's end time with a time zone.")
+        if not now < until <= now + MAX_MUTE:
+            raise ApiError(400, "bad_mute", "A mute has to end in the next 30 days.")
+        setattr(membership, MUTE[body.mute.kind], until)
     db.commit()
     return _switches(membership)

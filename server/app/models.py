@@ -188,6 +188,11 @@ class Membership(Base):
     push_devices: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     push_security: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     push_performance: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # Mutes: no push of that kind until this time (alerts still list in the app); null = not muted.
+    mute_outages_until: Mapped[datetime | None] = _ts(nullable=True)
+    mute_devices_until: Mapped[datetime | None] = _ts(nullable=True)
+    mute_security_until: Mapped[datetime | None] = _ts(nullable=True)
+    mute_performance_until: Mapped[datetime | None] = _ts(nullable=True)
 
     __table_args__ = (Index("ix_memberships_user_id", "user_id"),)
 

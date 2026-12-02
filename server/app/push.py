@@ -3,7 +3,8 @@
 Alerts are stored first; this module sends them afterwards, so ingest never waits on the network:
 
 - :func:`dispatch` (every 15 s) sends each alert not pushed yet to every member of the site's
-  Circle who has a phone registered and that kind of alert switched on, then marks it pushed.
+  Circle who has a phone registered and that kind of alert switched on and not muted, then
+  marks it pushed.
   An alert older than :data:`FRESH_FOR` is marked without sending: late news is noise.
 - :func:`check_receipts` (every 15 min) asks Expo how each delivery went and deletes tokens Expo
   reports as no longer registered (the app was uninstalled, or the phone was reset).
@@ -22,6 +23,7 @@ import httpx
 from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
+from app.alerts import kind_of
 from app.models import Alert, Membership, PushTicket, PushToken, Role, Site
 
 log = logging.getLogger("kinlan.push")
@@ -34,16 +36,15 @@ TICKET_TTL = timedelta(days=1)  # Expo keeps receipts for a day
 SEND_CHUNK = 100  # Expo's limit per request
 RECEIPT_CHUNK = 300
 
-# Which member switch governs each alert type (briefs.md section 5).
-SWITCH = {
-    "unreachable": "push_outages",
-    "back_online": "push_outages",
-    "new_device": "push_devices",
-    "device_reported": "push_devices",  # like new_device, but only owners and admins can act
-    "risky_port": "push_security",
-    "high_latency": "push_performance",
-    "packet_loss": "push_performance",
+# Which member switch and mute govern each kind of alert (briefs.md section 5); the type-to-kind
+# mapping is app.alerts.KIND_OF.
+SWITCH: dict[str, str] = {
+    "internet": "push_outages",
+    "devices": "push_devices",
+    "security": "push_security",
+    "speed": "push_performance",
 }
+MUTE: dict[str, str] = {k: f"mute_{c.removeprefix('push_')}_until" for k, c in SWITCH.items()}
 
 Messages = list[dict[str, Any]]
 Sender = Callable[[Messages], list[dict[str, Any]]]
@@ -79,18 +80,24 @@ def link_for(alert: Alert) -> str:
     return "/alerts"
 
 
-def recipients(db: Session, alert: Alert) -> list[str]:
-    """Push tokens of the Circle's members who want this kind of alert."""
-    switch = SWITCH.get(alert.type)
-    if switch is None:
+def recipients(db: Session, alert: Alert, now: datetime | None = None) -> list[str]:
+    """Push tokens of the Circle's members who want this kind of alert and haven't muted it."""
+    kind = kind_of(alert.type)
+    if kind is None:
         return []
+    now = now or datetime.now(UTC)
+    mute = getattr(Membership, MUTE[kind])
     site = db.get(Site, alert.site_id)
     if site is None:
         return []
     query = (
         select(PushToken.token)
         .join(Membership, Membership.user_id == PushToken.user_id)
-        .where(Membership.circle_id == site.circle_id, getattr(Membership, switch).is_(True))
+        .where(
+            Membership.circle_id == site.circle_id,
+            getattr(Membership, SWITCH[kind]).is_(True),
+            mute.is_(None) | (mute <= now),
+        )
         .order_by(PushToken.token)
     )
     if alert.type == "device_reported":  # owners and admins block it; viewers only report
@@ -140,7 +147,7 @@ def dispatch(db: Session, now: datetime | None = None, sender: Sender | None = N
         if alert.created_at < now - FRESH_FOR:
             alert.pushed_at = now  # too late to be useful; never buzz about old news
             continue
-        tokens = recipients(db, alert)
+        tokens = recipients(db, alert, now)
         dead: list[str] = []
         sent_any = False
         try:

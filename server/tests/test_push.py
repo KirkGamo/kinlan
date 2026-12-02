@@ -66,6 +66,12 @@ def run_dispatch(fake):
         return push.dispatch(db, sender=fake)
 
 
+def fresh_expo(run: int) -> FakeExpo:
+    """A FakeExpo whose ticket ids don't repeat an earlier run's."""
+    return FakeExpo(tickets={t: {"status": "ok", "id": f"ticket-{run}-{t[18:21]}"}
+                             for t in (TOKEN_A, TOKEN_J, TOKEN_E)})
+
+
 # ---------------------------------------------------------------- tokens
 
 
@@ -103,6 +109,7 @@ def test_switches_default_to_the_brief_and_belong_to_each_member(client, ana, ju
         "new_devices": True,
         "security": True,
         "performance": False,
+        "muted_until": {"internet": None, "speed": None, "devices": None, "security": None},
     }
     r = client.patch(url, json={"new_devices": False, "performance": True}, headers=jun.h)
     assert r.json()["new_devices"] is False and r.json()["performance"] is True
@@ -193,7 +200,7 @@ def test_a_failure_part_way_never_pushes_anyone_twice(client, ana, home, monkeyp
         return [{"status": "ok", "id": "ticket-first"} for _ in messages]
 
     monkeypatch.setattr(push, "SEND_CHUNK", 1)
-    monkeypatch.setattr(push, "recipients", lambda db, alert: [TOKEN_A, TOKEN_J])
+    monkeypatch.setattr(push, "recipients", lambda db, alert, now=None: [TOKEN_A, TOKEN_J])
     run_dispatch(flaky)
     with get_session_factory()() as db:
         assert db.get(Alert, alert_id).pushed_at is not None
@@ -219,3 +226,56 @@ def test_dead_tokens_are_removed_at_once_or_from_receipts(client, ana, jun, home
     with get_session_factory()() as db:
         assert db.get(PushToken, TOKEN_A) is None
         assert db.scalars(select(PushTicket)).all() == []
+
+
+# ---------------------------------------------------------------- mutes
+
+
+def test_a_muted_kind_stays_in_the_app_but_never_buzzes_until_it_ends(client, ana, jun, home):
+    join(client, ana, home["circle_id"], jun)
+    register(client, ana, TOKEN_A)
+    register(client, jun, TOKEN_J)
+    url = f"{API}/circles/{home['circle_id']}/notifications"
+    until = datetime.now(UTC) + timedelta(hours=24)
+    mute = {"mute": {"kind": "internet", "until": until.isoformat()}}
+    r = client.patch(url, json=mute, headers=jun.h)
+    assert r.status_code == 200, r.text
+    muted = r.json()["muted_until"]
+    assert muted["internet"] is not None and muted["speed"] is None
+    assert client.get(url, headers=jun.h).json()["muted_until"]["internet"] is not None
+    assert client.get(url, headers=ana.h).json()["muted_until"]["internet"] is None  # Jun's only
+    down = add_alert(home["id"], type_="unreachable", severity="critical")
+    fake = fresh_expo(1)
+    run_dispatch(fake)
+    assert [m["to"] for m in fake.sent] == [TOKEN_A]
+    with get_session_factory()() as db:  # the alert is still there; after the mute, Jun hears
+        alert = db.get(Alert, down)
+        assert push.recipients(db, alert, now=until - timedelta(minutes=1)) == [TOKEN_A]
+        assert push.recipients(db, alert, now=until + timedelta(minutes=1)) == [TOKEN_A, TOKEN_J]
+    add_alert(home["id"], ref="2b6c9a54-0000-0000-0000-000000000000")
+    fake = fresh_expo(2)
+    run_dispatch(fake)
+    assert sorted(m["to"] for m in fake.sent) == [TOKEN_A, TOKEN_J]  # other kinds still buzz
+    r = client.patch(url, json={"unmute": "internet"}, headers=jun.h)
+    assert r.status_code == 200 and r.json()["muted_until"]["internet"] is None
+    add_alert(home["id"], type_="unreachable", severity="critical")
+    fake = fresh_expo(3)
+    run_dispatch(fake)
+    assert sorted(m["to"] for m in fake.sent) == [TOKEN_A, TOKEN_J]
+
+
+def test_a_mute_must_end_in_the_next_30_days(client, ana, eve, home):
+    url = f"{API}/circles/{home['circle_id']}/notifications"
+    now = datetime.now(UTC)
+    for until in (now - timedelta(minutes=1), now + timedelta(days=31)):
+        body = {"mute": {"kind": "speed", "until": until.isoformat()}}
+        r = client.patch(url, json=body, headers=ana.h)
+        assert r.status_code == 400 and r.json()["error"]["code"] == "bad_mute"
+    naive = (now + timedelta(hours=1)).replace(tzinfo=None).isoformat()
+    r = client.patch(url, json={"mute": {"kind": "speed", "until": naive}}, headers=ana.h)
+    assert r.status_code == 400
+    soon = (now + timedelta(hours=1)).isoformat()
+    r = client.patch(url, json={"mute": {"kind": "loud", "until": soon}}, headers=ana.h)
+    assert r.status_code == 400
+    r = client.patch(url, json={"mute": {"kind": "speed", "until": soon}}, headers=eve.h)
+    assert r.status_code == 404  # outsiders can't mute in a Circle they're not in
