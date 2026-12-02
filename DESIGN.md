@@ -179,7 +179,7 @@ The light strip is a fixed five-column instrument whatever the width. The web bu
 ## Materials and depth
 
 Depth comes from tone and material, not borders or shadows; the few exceptions are listed here.
-- **Material (blur):** only on the tab bar, nav bars and sheet heads (`BlurBar`). Web uses a real `backdrop-filter` blur. Android uses expo-blur's blur where the content behind is wrapped in a `BlurTarget` (the nav bar of `LargeTitleScreen`); on Android 11 and older, and wherever there's no target (the tab bar), it's the near-opaque solid `bar` (94 %), so labels stay readable over any content.
+- **Material (blur):** only on the tab bar, nav bars and sheet heads (`BlurBar`). Web uses a real `backdrop-filter` blur. Android has no real blur, so every bar there (nav bars, the tab bar, sheet heads) is the opaque `systemBackground` solid with its hairline: no content shows through, and labels stay readable over anything.
 - **Surfaces** stack ground → card → fill. A pressed row turns `highlight`.
 - **Shadows:** the segmented control's thumb (as on iOS), the Diagnose floating button, and the floating tab bar: one soft shadow (4-pt y offset, 14-pt blur, black at 12 % in light, 50 % in dark so it reads on black; `boxShadow`, which Android draws natively). Nothing else floats, so nothing else casts one. The lit-light glow is the only coloured halo. Sheets sit over a scrim and cast none.
 - **Retired:** the perforated texture. It's gone from the verdict card and the splash.
@@ -236,7 +236,7 @@ iOS inset grouped rows (`components/ui/field.tsx`), the only text-entry primitiv
 ### Tab bar (`TabsShell`, `TabBar`)
 One JS tabs navigator for Android and the web, drawn by the same component on both.
 - **Shape:** a floating capsule 64 pt tall with fully round, continuous ends (radius 32), 16 pt from the left and right edges and 12 pt above the bottom safe-area inset (`size.tabBar`, `size.tabBarGap`).
-- **Material:** `BlurBar` (a real blur on the web; the near-opaque `bar` solid on Android), a hairline `separator` border all round, and the one soft shadow (see Materials and depth). Both appearances.
+- **Material:** `BlurBar` (a real blur on the web; an opaque `systemBackground` fill on Android), a hairline `separator` border all round, and the one soft shadow (see Materials and depth). Both appearances.
 - **Tabs:** four destinations (Overview, Devices, Alerts, Settings), each an icon over a caption2 label. The active tab sits on a 52-pt tinted pill (`tints.yellow`) with a filled icon and label in `tint`, semibold; the others are outline icons in the secondary colour. The pill springs between tabs (`motion.spring.snappy`); under Reduce Motion it cross-fades. Targets are the full tab, at least 48 dp.
 - **Badge:** Alerts carries a red count badge (99+ at most); its count is in the tab's screen-reader label.
 - **Large text:** from a font scale of 1.3 the labels drop and the icons grow a little; screen-reader labels don't change.
