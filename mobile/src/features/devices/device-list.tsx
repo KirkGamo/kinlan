@@ -234,7 +234,7 @@ function RowBody({ d, stale, first, withOwner, picked, onPress, onActions, onPin
       <View style={[styles.rowInner, d.old && styles.older]}>
       {picked === undefined ? (
         <View style={styles.tile}>
-          <DeviceIcon type={d.device_type} size={20} color={live ? colors.tint : colors.text2} />
+          <DeviceIcon type={d.device_type} size={20} color={live ? colors.accentInk : colors.text2} />
         </View>
       ) : (
         <View style={styles.checkSlot}>

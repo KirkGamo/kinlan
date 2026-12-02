@@ -58,7 +58,7 @@ export function MakerTipCard({ tip }: { tip: MakerTip }) {
   return (
     <View style={styles.group} accessible accessibilityLabel={`Tip for ${tip.maker} routers. ${tip.text} ${TIP_CAVEAT}`}>
       <View style={styles.tip}>
-        <Icon name="router" size={20} color={colors.tint} weight={1.75} />
+        <Icon name="router" size={20} color={colors.accentInk} weight={1.75} />
         <View style={styles.stepText}>
           <Text role="subheadline" strong>{`${tip.maker} routers`}</Text>
           <Text role="subheadline">{tip.text}</Text>

@@ -55,7 +55,7 @@ function RolePicker({
               if (!on) onChange(o.key);
             }}
             accessibilityLabel={`${o.label}${on ? ', selected' : ''}. ${ROLE_MEANS[o.key]}`}
-            end={on ? <Icon name="checkmark" size={20} color={colors.tint} weight={2.25} /> : <View style={styles.noCheck} />}
+            end={on ? <Icon name="checkmark" size={20} color={colors.accentInk} weight={2.25} /> : <View style={styles.noCheck} />}
           />
         );
       })}

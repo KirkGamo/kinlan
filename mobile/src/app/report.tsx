@@ -93,7 +93,7 @@ export default function ReportScreen() {
               key={r.key}
               title={r.label}
               chevron={false}
-              end={on ? <Icon name="checkmark" size={20} color={colors.tint} weight={2.25} /> : undefined}
+              end={on ? <Icon name="checkmark" size={20} color={colors.accentInk} weight={2.25} /> : undefined}
               onPress={() => setRange(r.key)}
               accessibilityLabel={on ? `${r.label}, selected` : r.label}
             />

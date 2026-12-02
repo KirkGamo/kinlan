@@ -481,7 +481,8 @@ export function MapView({
   const { router: r, internet: inet, pc: p } = layout;
   const centreLink = (to: { x: number; y: number }, look: CentreLook, key: string) =>
     look.link ? (
-      <Fragment key={key}>
+      // Faded with its ends: a filter that dims the router or the far node dims their link too.
+      <G key={key} opacity={Math.min(look.opacity, router.opacity)}>
         <Line
           x1={r.x}
           y1={r.y}
@@ -491,16 +492,18 @@ export function MapView({
           strokeWidth={look.link.width}
           strokeDasharray={look.link.dashed ? '6 6' : undefined}
         />
+        {/* Left of the line, where no cluster's hub sits, so the value reads as this link's. */}
         <SvgText
-          x={r.x + 6 / k}
+          x={r.x - 8 / k}
           y={(r.y + to.y) / 2 + fs / 3}
+          textAnchor="end"
           fill={look.link.textColor}
           fontSize={fs}
           fontWeight="700"
           fontFamily={FONT_FAMILY}>
           {look.link.text}
         </SvgText>
-      </Fragment>
+      </G>
     ) : null;
 
   return (
@@ -526,7 +529,7 @@ export function MapView({
               const look = nodes[n.id];
               const c = byCluster.get(n.cluster);
               if (!look || !c) return null;
-              const stroke = look.measuring || look.selected ? colors.tint : look.link.color;
+              const stroke = look.measuring || look.selected ? colors.accent : look.link.color;
               const strokeWidth = look.measuring || look.selected ? 2.5 : look.link.width;
               return look.measuring || drifting ? (
                 <LivingLink
@@ -676,7 +679,7 @@ export function MapView({
 
 /**
  * A device's link when something moves on it. Measuring (its ping test is running): dashes in
- * `tint` that run from the avatar towards the device (still under Reduce Motion: the dashes alone
+ * `accent` that run from the avatar towards the device (still under Reduce Motion: the dashes alone
  * say it's measuring). Drifting: its device end follows the node's bob.
  */
 function LivingLink({
@@ -782,9 +785,11 @@ function DeviceNode({ x, y, look, pitch, k }: { x: number; y: number; look: Node
   const nameRoom = room - (word ? word.length + 3 : 0);
   const name = look.name.length > nameRoom ? `${look.name.slice(0, Math.max(1, nameRoom - 1))}…` : look.name;
   return (
-    <G opacity={look.opacity}>
-      {look.selected ? <Circle cx={x} cy={y} r={R + 5} fill="none" stroke={colors.tint} strokeWidth={3} /> : null}
-      {/* Opaque, so the links under a node don't show through it. */}
+    <G>
+      {/* A solid disc under the (possibly faded) node, so links never show through it. */}
+      <Circle cx={x} cy={y} r={R} fill={colors.tertiaryGroupedBackground} />
+      <G opacity={look.opacity}>
+      {look.selected ? <Circle cx={x} cy={y} r={R + 5} fill="none" stroke={colors.accent} strokeWidth={3} /> : null}
       <Circle cx={x} cy={y} r={R} fill={colors.tertiaryGroupedBackground} stroke={look.ring} strokeWidth={2.5} />
       <G transform={`translate(${x - icon / 2} ${y - icon / 2}) scale(${icon / 24})`}>
         <IconGlyph name={DEVICE_ICONS[look.type]} color={colors.text} weight={1.75} />
@@ -803,6 +808,7 @@ function DeviceNode({ x, y, look, pitch, k }: { x: number; y: number; look: Node
           <TSpan>{name}</TSpan>
         </SvgText>
       ) : null}
+      </G>
     </G>
   );
 }
@@ -820,7 +826,7 @@ function ClusterMark({ c, look, k }: { c: PlacedCluster; look: ClusterLook | und
           {title}
         </SvgText>
       ) : null}
-      {look.selected ? <Circle cx={c.x} cy={c.y} r={GEO.avatar + 5} fill="none" stroke={colors.tint} strokeWidth={3} /> : null}
+      {look.selected ? <Circle cx={c.x} cy={c.y} r={GEO.avatar + 5} fill="none" stroke={colors.accent} strokeWidth={3} /> : null}
       {/* An avatar (DESIGN.md): yellow for you, grey for everyone else, never a status colour. */}
       <Circle
         cx={c.x}
@@ -866,8 +872,11 @@ function CentreNode({
   const R = big ? GEO.router : GEO.node;
   const icon = big ? 26 : 18;
   return (
-    <G opacity={look.opacity}>
-      {look.selected ? <Circle cx={x} cy={y} r={R + 5} fill="none" stroke={colors.tint} strokeWidth={3} /> : null}
+    <G>
+      {/* A solid disc under the (possibly faded) node, so links never show through it. */}
+      <Circle cx={x} cy={y} r={R} fill={colors.tertiaryGroupedBackground} />
+      <G opacity={look.opacity}>
+      {look.selected ? <Circle cx={x} cy={y} r={R + 5} fill="none" stroke={colors.accent} strokeWidth={3} /> : null}
       <Circle cx={x} cy={y} r={R} fill={colors.tertiaryGroupedBackground} stroke={look.ring} strokeWidth={2.5} />
       <G transform={`translate(${x - icon / 2} ${y - icon / 2}) scale(${icon / 24})`}>
         <IconGlyph name={DEVICE_ICONS[type]} color={colors.text} weight={1.75} />
@@ -884,6 +893,7 @@ function CentreNode({
           {label}
         </SvgText>
       ) : null}
+      </G>
     </G>
   );
 }

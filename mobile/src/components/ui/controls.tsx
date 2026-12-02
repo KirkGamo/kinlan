@@ -32,7 +32,7 @@ export function Button({ label, onPress, variant = 'filled', icon, loading, disa
   const { colors } = useTheme();
   const v = variant in ALIAS ? ALIAS[variant as keyof typeof ALIAS] : (variant as 'filled' | 'tinted' | 'plain' | 'destructive');
   const inactive = disabled || loading;
-  const fg = v === 'filled' ? colors.onYellow : v === 'destructive' ? colors.red : colors.tint;
+  const fg = v === 'filled' ? colors.onYellow : v === 'destructive' ? colors.red : v === 'tinted' ? colors.accentInk : colors.tint;
   return (
     <Pressable
       onPress={onPress}
@@ -52,7 +52,7 @@ export function Button({ label, onPress, variant = 'filled', icon, loading, disa
       ) : (
         <View style={styles.inner}>
           {icon ? <Icon name={icon} size={20} color={fg} weight={2} /> : null}
-          <Text role="headline" color={v === 'filled' ? 'onYellow' : v === 'destructive' ? 'red' : 'tint'}>
+          <Text role="headline" color={v === 'filled' ? 'onYellow' : v === 'destructive' ? 'red' : v === 'tinted' ? 'accentInk' : 'tint'}>
             {label}
           </Text>
         </View>

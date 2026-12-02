@@ -341,7 +341,7 @@ function Feed({ site, sites, canManage }: { site: Site; sites: Site[]; canManage
           </Pressable>
         ) : undefined
       }
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.tint} colors={[colors.onYellow]} progressBackgroundColor={colors.yellow} />}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.accentInk} colors={[colors.onYellow]} progressBackgroundColor={colors.yellow} />}
       fab={fab}
       list={{
         data: items,

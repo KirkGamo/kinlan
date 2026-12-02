@@ -126,7 +126,7 @@ function Live({ circle, site, sites }: { circle: Circle; site: Site; sites: Site
       header={header}
       actions={<DiagnoseButton onPress={diagnose} canRun={canManage} />}
       refreshControl={
-        <RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.tint} colors={[colors.onYellow]} progressBackgroundColor={colors.yellow} />
+        <RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.accentInk} colors={[colors.onYellow]} progressBackgroundColor={colors.yellow} />
       }>
       <LightStrip lights={lit} igniteKey={`${site.id}-${ignite}`} request={lightRequest}
         onDiagnose={canManage ? (stale ? undefined : diagnose) : diagnose}

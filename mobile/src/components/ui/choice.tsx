@@ -50,7 +50,7 @@ export function Chips<K extends string>({
             <Text
               role="subheadline"
               strong={on}
-              color={on ? (variant === 'fill' ? 'onYellow' : variant === 'filter' ? 'systemBackground' : 'tint') : 'text'}>
+              color={on ? (variant === 'fill' ? 'onYellow' : variant === 'filter' ? 'systemBackground' : 'accentInk') : 'text'}>
               {o.label}
             </Text>
           </Pressable>
@@ -79,6 +79,6 @@ const useStyles = makeStyles(({ colors }) => ({
   },
   chipOn: { backgroundColor: colors.yellow },
   filterOn: { backgroundColor: colors.label },
-  outlineOn: { borderColor: colors.tint, backgroundColor: 'transparent' },
+  outlineOn: { borderColor: colors.accent, backgroundColor: 'transparent' },
   pressed: { opacity: 0.7 },
 }));

@@ -78,7 +78,7 @@ export function AccountButton() {
           })}
           <GroupItem
             title="Create or join another Circle"
-            start={<Icon name="plus" size={20} color={colors.tint} weight={2.2} />}
+            start={<Icon name="plus" size={20} color={colors.accentInk} weight={2.2} />}
             chevron={false}
             onPress={() => {
               setOpen(false);

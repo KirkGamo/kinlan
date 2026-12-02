@@ -4,8 +4,11 @@
  * `useTheme()` or `makeStyles()` and never import a palette directly.
  *
  * Contrast (checked on white, #F2F2F7, black and #1C1C1E): every text colour is at least 4.5:1 on
- * the surfaces it sits on, icons and rings at least 3:1. Yellow is brand and selection only, never
- * a status. In light, yellow is only ever a fill (with black on it); tinted text uses `tint`.
+ * the surfaces it sits on, icons and rings at least 3:1 (bar the yellow shapes DESIGN.md exempts,
+ * whose meaning is also told in text). Yellow is brand and selection only, never
+ * a status. Yellow shapes, dark text: shapes stay bright yellow in both appearances (`accent`), text
+ * and glyphs on or beside them use `accentInk` (black in light), and amber `tint` is kept for small
+ * text links on light surfaces, where yellow text would be unreadable.
  */
 
 export type Scheme = 'light' | 'dark';
@@ -36,7 +39,10 @@ type Palette = {
   // Brand
   yellow: string; // the fill: buttons, selection, the mark
   onYellow: string;
-  tint: string; // tinted text, links and icons: amber in light, yellow in dark
+  tint: string; // small tinted text links (and the glyph inside one): amber in light, yellow in dark
+  accent: string; // shapes: gauge arc, chart line, rings, loader dots (yellow in both)
+  accentFill: string; // the active tab's pill: solid yellow in light, a yellow tint in dark
+  accentInk: string; // text and glyphs on a yellow or tinted fill, and accent glyphs on plain surfaces
   // Status: text-safe on every surface, light and dark variants
   green: string;
   orange: string;
@@ -86,7 +92,10 @@ const light: Palette = {
   thumb: '#FFFFFF',
   yellow: '#FFD60A',
   onYellow: '#000000', // 14.9:1
-  tint: '#8A5C00', // 5.8:1 on white, 5.2:1 on the grouped grey, 5.4:1 on the tinted fill
+  tint: '#8A5C00', // 5.8:1 on white, 5.2:1 on the grouped grey: text links only
+  accent: '#FFD60A', // 1.4:1 on white: only shapes whose meaning is also told in text (DESIGN.md)
+  accentFill: '#FFD60A',
+  accentInk: '#000000', // 14.9:1 on yellow, over 16:1 on the tinted fill
   green: '#1F7A35', // 5.4:1 on white; 4.8:1 in its chip
   orange: '#A84300', // 6.1:1 on white; 5.4:1 in its chip
   red: '#C70012', // 6.1:1 on white; 5.2:1 in its chip
@@ -127,6 +136,9 @@ const dark: Palette = {
   yellow: '#FFD60A',
   onYellow: '#000000',
   tint: '#FFD60A', // 12:1 on #1C1C1E
+  accent: '#FFD60A',
+  accentFill: 'rgba(255, 214, 10, 0.16)', // = tints.yellow
+  accentInk: '#FFD60A',
   green: '#30D158', // 8.4:1 on #1C1C1E
   orange: '#FF9F0A', // 8.3:1
   red: '#FF6961', // 6.0:1; iOS's accessible dark red, since #FF453A fails in a chip

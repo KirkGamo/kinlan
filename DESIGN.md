@@ -19,6 +19,9 @@ colors:
     signal-yellow: "#FFD60A"
     on-yellow: "#000000"
     tint: "#8A5C00"
+    accent: "#FFD60A"
+    accent-fill: "#FFD60A"
+    accent-ink: "#000000"
     status-green: "#1F7A35"
     status-orange: "#A84300"
     status-red: "#C70012"
@@ -43,6 +46,9 @@ colors:
     signal-yellow: "#FFD60A"
     on-yellow: "#000000"
     tint: "#FFD60A"
+    accent: "#FFD60A"
+    accent-fill: "rgba(255, 214, 10, 0.16)"
+    accent-ink: "#FFD60A"
     status-green: "#30D158"
     status-orange: "#FF9F0A"
     status-red: "#FF6961"
@@ -121,8 +127,13 @@ Tokens come in pairs (light / dark). Screens read the active pair with `useTheme
 - **Tertiary label** (`tertiaryLabel`): chevrons, the grabber, disabled text. Never sentences.
 
 ### Brand
-- **Signal yellow** (`yellow`, #FFD60A in both): the brand and selection. In light, yellow is only ever a **fill** with black (`onYellow`) on it: the filled button, the selected chip, the switch track, your own avatar, the mark.
-- **Tint** (`tint`, amber #8A5C00 in light, yellow in dark): tinted text, links, glyphs and lines: plain and tinted buttons, the active tab, "See history", the chart's internet line, the health gauge, the selected map ring, the focused field ring. `Text color="yellow"` draws in `tint` automatically. Amber is 5.8:1 on white, 5.2:1 on #F2F2F7 and 5.4:1 on the tinted yellow fill, so it passes as text on every light surface.
+- **Signal yellow** (`yellow`, #FFD60A in both): the brand and selection. Its fills carry black (`onYellow`) on them: the filled button, the selected chip, the switch track, your own avatar, the mark.
+**Yellow shapes, dark text.** In light, KinLAN's yellow stays bright for shapes and fills; text and glyphs on or beside them are black; amber is kept only for small text links. Dark mode draws all three in yellow.
+- **Accent** (`accent`, #FFD60A in both): shapes and lines: the health gauge arc, the chart's internet line, its fade, cursor dot and legend stroke, the selected map ring and a measuring or selected map link, the pairing countdown ring, the selected outline chip's ring, the loader's dots and the wordmark's "LAN".
+- **Accent fill** (`accentFill`, solid yellow in light, `tints.yellow` in dark): the active tab's pill.
+- **Accent ink** (`accentInk`, black in light, yellow in dark): text and glyphs on a yellow or yellow-tinted fill (the active tab's icon and label, the tinted button's label and glyph, the Diagnose glyph, the selected outline chip's label), and accent glyphs on plain surfaces that must meet 3:1: list checkmarks, disclosure chevrons, row tile glyphs, action and tip icons, an online device's icon and the iOS pull-to-refresh spinner. Black is 14.9:1 on yellow and over 16:1 on the tinted fill; bright yellow on the pale tinted fill or on white is about 1.4:1, so it is never used for a glyph there.
+- **Tint** (`tint`, amber #8A5C00 in light, yellow in dark): small coloured text links on light surfaces only: "See history", "Select", "Select all", "Acknowledge all", "Unmute", "Pair the agent", plain buttons, tinted list rows (and the glyph inside such a link), the focused field label and caret, the navigation theme's `primary`. `Text color="yellow"` draws in `tint` automatically. Amber is 5.8:1 on white and 5.2:1 on #F2F2F7.
+- **Exemptions from 3:1** (bright yellow on white or #F2F2F7 is about 1.4:1): each of these says the same thing in text or another cue, so the yellow is a reinforcement, not the only carrier: the gauge arc (the score and grade are text), the chart's internet line (its legend word, line style against the dashed router line, and the readout below), the selected map ring and link (the peek card names the device; a measuring link also runs its dashes under a "measuring…" label), the countdown ring (the time is in its middle), the selected outline chip (bold label, the grey fill drops away, `selected` state), the active tab pill (filled icon, black semibold label, `selected` state), the loader (its screen-reader label and the slow hint) and the wordmark (a logotype).
 
 ### Status
 iOS system green, orange and red, in variants that pass 4.5:1 as text on every surface (light: #1F7A35, #A84300, #C70012; dark: #30D158, #FF9F0A, #FF6961, iOS's accessible dark red). Chips put the colour on a tinted fill (`tints.green` and so on). Text on a red fill is `onRed` (white in light, black in dark). Lit lamps have a glow ring (`glows`); unlit lamps are `unlit` with an `unlitRing` rim.
@@ -191,7 +202,7 @@ All in `mobile/src/components/ui/`, exported from its `index.ts`.
 ### Buttons (`Button`)
 50 pt tall (48 dp minimum on Android), 12-pt continuous corners: never pills. Headline type.
 - **filled:** yellow with a black label. The one primary action per view.
-- **tinted:** a yellow-tinted fill with `tint` text. Secondary actions (Try again, Review, Add a site).
+- **tinted:** a yellow-tinted fill with `accentInk` text and glyph (black in light). Secondary actions (Try again, Review, Add a site).
 - **plain:** `tint` text only.
 - **destructive:** red text on a faint red fill. Remove from this Circle, Leave, Delete account.
 - Old names map: `primary` → filled, `ghost` → tinted, `danger` → destructive.
@@ -214,7 +225,7 @@ A pill with a glyph and a word in caption semibold on a tinted fill: checkmark +
 A 32-pt grey track with a raised thumb that springs to the selected segment (a fade under Reduce Motion); footnote labels, semibold when selected; dividers between unselected segments. List / Map, 1h / 24h / 7d / 30d.
 
 ### Chips (`Chips`)
-34-pt pills in a horizontal scroll. fill: grey, the selected one yellow with black text. filter: the selected one inverted (label colour fill). outline: the selected one ringed in `tint`.
+34-pt pills in a horizontal scroll. fill: grey, the selected one yellow with black text. filter: the selected one inverted (label colour fill). outline: the selected one ringed in `accent` with an `accentInk` label.
 
 ### Search field (`SearchField`)
 A grey rounded field (10-pt corners) with a magnifier, body text and a clear button once there's text. Goes under the large title.
@@ -245,7 +256,7 @@ Less text on screen, the full story one tap away.
 One JS tabs navigator for Android and the web, drawn by the same component on both.
 - **Shape:** a floating capsule 64 pt tall with fully round, continuous ends (radius 32), 16 pt from the left and right edges and 12 pt above the bottom safe-area inset (`size.tabBar`, `size.tabBarGap`).
 - **Material:** `BlurBar` (a real blur on the web; an opaque `systemBackground` fill on Android), a hairline `separator` border all round, and the one soft shadow (see Materials and depth). Both appearances.
-- **Tabs:** four destinations (Overview, Devices, Alerts, Settings), each an icon over a caption2 label. The active tab sits on a 52-pt tinted pill (`tints.yellow`) with a filled icon and label in `tint`, semibold; the others are outline icons in the secondary colour. The pill springs between tabs (`motion.spring.snappy`); under Reduce Motion it cross-fades. Targets are the full tab, at least 48 dp.
+- **Tabs:** four destinations (Overview, Devices, Alerts, Settings), each an icon over a caption2 label. The active tab sits on a 52-pt pill in `accentFill` (solid yellow in light, a yellow tint in dark) with a filled icon and label in `accentInk` (black in light, yellow in dark), semibold; the others are outline icons in the secondary colour. The pill springs between tabs (`motion.spring.snappy`); under Reduce Motion it cross-fades. Targets are the full tab, at least 48 dp.
 - **Badge:** Alerts carries a red count badge (99+ at most); its count is in the tab's screen-reader label.
 - **Large text:** from a font scale of 1.3 the labels drop and the icons grow a little; screen-reader labels don't change.
 - **Keyboard:** while the software keyboard is up (Android; the web has no keyboard events), the bar slides down and fades out, and can't be reached; it comes back when the keyboard closes. Reduce Motion: a fade only.
@@ -255,14 +266,14 @@ One JS tabs navigator for Android and the web, drawn by the same component on bo
 Five equal columns in a hero card: a 22-dp lamp (green, orange or red with its glow, or unlit with a rim), the layer name, and its value with tabular figures. On open and after a site switch the lights ignite left to right (110-ms stagger, each popping to 1.18). A failing light keeps a slow red breathing ring. Tapping a lamp opens its layer sheet. Keep the five names and their order.
 
 ### The network map (signature)
-The router in the middle, the internet above, devices on a ring, the agent's PC at the bottom: circular nodes with a type glyph and a status ring, an orange badge and "New" for new devices. A provider outage breaks the internet link in red dashes. The selected node gets a `tint` ring. A one-line caption ("Pinch to zoom · tap a person") and an info button say it shows who shares the network, not wiring.
+The router in the middle, the internet above, devices on a ring, the agent's PC at the bottom: circular nodes with a type glyph and a status ring, an orange badge and "New" for new devices. A provider outage breaks the internet link in red dashes. The selected node gets an `accent` ring. A one-line caption ("Pinch to zoom · tap a person") and an info button say it shows who shares the network, not wiring.
 
 - **Full screen:** the card's Full screen button ("Show the map full screen") or a tap on empty map opens it edge to edge over the tab bar, keeping the card's zoom, focus, search and filter. It closes with its close button, a swipe down on the top bar, or Back, and the card's zoom starts over. Only this screen turns with the phone; the rest of the app stays portrait (the web follows the window).
 - **Top bar and controls:** opaque `secondaryGroupedBackground` with a hairline, on every platform: close, the title, Fit to results (while searching or filtering) and Fit; then the search field, the All / New / Offline / Problems chips, and a chip row of people. Matches stay bright and the rest dims; nothing disappears. With no matches the map says "No devices match" with Clear.
 - **Focus on a person:** an avatar or a people chip zooms to that cluster and dims the rest, with "Showing {name}'s devices" and a clear button under the chips. Again, or All, shows everyone.
 - **Gestures:** pinch, pan with one finger at every zoom, double-tap on empty space to zoom, Fit. A tap on a node answers at once (no double-tap wait in full screen).
 - **Peek card:** a tapped device slides up in a `secondaryGroupedBackground` panel over the bottom of the map (a fade under Reduce Motion): name, whose it is, status chip, last ping or "Not pinged lately", Ping (owners and admins, while the agent is online; otherwise disabled with the reason) and Open (the full sheet). The screen reader moves to it as it opens and back to the node as it closes. A tap on empty map or the close button dismisses it.
-- **Live ping:** while a ping test runs, the device's link is a `tint` dashed line whose dashes run towards the device, labelled "measuring…" (still under Reduce Motion); then it takes its measured colour and shows the ms for 10 minutes.
+- **Live ping:** while a ping test runs, the device's link is an `accent` dashed line whose dashes run towards the device, labelled "measuring…" (still under Reduce Motion); then it takes its measured colour and shows the ms for 10 minutes.
 - **Floating:** see Motion. Floating nodes cast the one soft shadow listed under Materials and depth.
 
 ### Devices: one device, older devices, Forget
@@ -272,7 +283,7 @@ The router in the middle, the internet above, devices on a ring, the agent's PC 
 - The People and Status lists are virtualized (`LargeTitleScreen`'s list mode), each group drawn cell by cell, so swipeable rows don't stop a fling on Android.
 
 ### Loader, avatars, splash
-- **Loader:** five lights blinking in sequence, in `tint` (yellow in dark, amber in light), or in the button's label colour inside a button.
+- **Loader:** five lights blinking in sequence, in `accent` (yellow in both), or in the button's label colour inside a button.
 - **Avatars:** initials on a circle: yellow with black initials for you, a grey fill for everyone else. Never a status colour.
 - **Splash:** the native splash is the mark on the system background (white / black). The app's splash takes over in place, ignites the five lamps, raises the wordmark and tagline, then fades once the first screen is drawn. Reduce Motion: lamps already lit, words fade in.
 
@@ -325,7 +336,7 @@ export function Thing() {
 ### Do
 - **Do** lead every screen that shows a network with the five-light strip, and keep the five layer names and their order (Agent PC, Router, Internet, DNS, Web).
 - **Do** pair every status with its colour, a glyph and a word.
-- **Do** keep yellow to brand and selection, and in light use it only as a fill with black on it; tinted text is amber.
+- **Do** keep yellow to brand and selection: yellow shapes and fills with black text and glyphs on them; amber only for small text links in light.
 - **Do** use inset grouped sections for lists and hairlines inset to the text.
 - **Do** design the four states for every screen: loading (the five-dot loader or the unlit strip, plus the "Waking up KinLAN's server" hint), empty, error (Try again) and stale (unlit lights, last seen, hidden online counts).
 - **Do** check both appearances and Reduce Motion before calling a screen done.
@@ -336,7 +347,7 @@ export function Thing() {
 - **Don't** show green lights, "Online" counts or "All good" from data older than 2 minutes.
 - **Don't** blur content, or put material anywhere but the tab bar, nav bars and sheets.
 - **Don't** use pill buttons or drop shadows on cards; buttons have 12-pt corners and cards are flat.
-- **Don't** use yellow text on a light surface, or hard-code a colour for one appearance.
+- **Don't** use yellow text or yellow glyphs on a light surface, amber for shapes, or hard-code a colour for one appearance.
 - **Don't** bring back the perforated texture or uppercase silkscreen labels.
 - **Don't** fake iOS behaviour on Android: system Back and the predictive back gesture stay.
 - **Don't** use avatars in status colours, or emoji and text glyphs as icons.
