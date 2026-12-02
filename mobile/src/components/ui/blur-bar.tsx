@@ -13,9 +13,9 @@ export type BlurTargetRef = RefObject<ComponentRef<typeof View> | null>;
  * Blur only goes here: never on content.
  *
  * - Web: a real backdrop-filter blur over a light or dark wash.
- * - Android: expo-blur's blur, which needs the content it blurs wrapped in a `BlurTarget` and passed
- *   as `target`; it falls back to a translucent solid on Android 11 and older. Without a target,
- *   the bar is the translucent solid (`colors.bar`).
+ * - Android: an opaque `systemBackground` solid, so no content shows through. expo-blur's Android
+ *   blur is too faint to keep labels readable, so `target` is ignored there; pair it with a
+ *   `hairline` to mark the edge.
  * - iOS (not a target, but it works): the system material.
  *
  * `hairline` draws the 0.5-pt separator on the edge that meets content.
@@ -35,7 +35,7 @@ export function BlurBar({
 }) {
   const t = useTheme();
   const styles = useStyles();
-  const solid = Platform.OS === 'android' && !target;
+  const solid = Platform.OS === 'android';
   return (
     <View style={[styles.bar, hairline === 'top' && styles.top, hairline === 'bottom' && styles.bottom, style]} pointerEvents={pointerEvents}>
       {solid ? (
@@ -56,7 +56,7 @@ export function BlurBar({
 
 const useStyles = makeStyles(({ colors }) => ({
   bar: { overflow: 'hidden' },
-  solid: { backgroundColor: colors.bar },
+  solid: { backgroundColor: colors.systemBackground },
   top: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.barBorder },
   bottom: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.barBorder },
 }));

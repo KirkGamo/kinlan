@@ -179,7 +179,7 @@ The light strip is a fixed five-column instrument whatever the width. The web bu
 ## Materials and depth
 
 Depth comes from tone and material, not borders or shadows; the few exceptions are listed here.
-- **Material (blur):** only on the tab bar, nav bars and sheet heads (`BlurBar`). Web uses a real `backdrop-filter` blur. Android uses expo-blur's blur where the content behind is wrapped in a `BlurTarget` (the nav bar of `LargeTitleScreen`); on Android 11 and older, and wherever there's no target (the tab bar), it's the near-opaque solid `bar` (94 %), so labels stay readable over any content.
+- **Material (blur):** only on the tab bar, nav bars and sheet heads (`BlurBar`). Web uses a real `backdrop-filter` blur. Android has no real blur, so every bar there (nav bars, the tab bar, sheet heads) is the opaque `systemBackground` solid with its hairline: no content shows through, and labels stay readable over anything.
 - **Surfaces** stack ground → card → fill. A pressed row turns `highlight`.
 - **Shadows:** the segmented control's thumb (as on iOS), the Diagnose floating button, and the floating tab bar: one soft shadow (4-pt y offset, 14-pt blur, black at 12 % in light, 50 % in dark so it reads on black; `boxShadow`, which Android draws natively). Nothing else floats, so nothing else casts one. The lit-light glow is the only coloured halo. Sheets sit over a scrim and cast none.
 - **Retired:** the perforated texture. It's gone from the verdict card and the splash.

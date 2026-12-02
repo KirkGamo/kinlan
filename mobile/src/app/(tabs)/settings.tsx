@@ -11,7 +11,7 @@ import { pushSupported, useNotificationSwitches, useUpdateNotificationSwitches, 
 import { useMe, useSession } from '@/api/session';
 import { useAlertSettings, useDeleteAccount, useRemoveMember } from '@/api/settings';
 import { Button, Card, ErrorCard, Loader, Mark, Screen, StatusChip, Text, Wordmark } from '@/components/ui';
-import { AccountButton, ROLE_WORD } from '@/features/account/account-sheet';
+import { ROLE_WORD } from '@/features/account/account-sheet';
 import { Avatar } from '@/features/account/avatar';
 import { SITE_STATUS, siteStatusLine } from '@/features/overview/site-header';
 import { KinSwitch, Thresholds } from '@/features/settings/alert-settings';
@@ -45,7 +45,7 @@ export default function SettingsScreen() {
   }
   const version = Constants.expoConfig?.version ?? '';
   return (
-    <Screen title="Settings" actions={<AccountButton />}>
+    <Screen title="Settings">
       <AccountHeader />
       {circle ? (
         <>
