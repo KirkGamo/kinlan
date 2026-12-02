@@ -6,7 +6,7 @@ import { useSiteSummary, useSites } from './circles';
 import { useCurrentCircle, useSelectedSite } from './selection';
 import { keys } from './keys';
 
-type AlertType = 'new_device' | 'risky_port' | 'unreachable' | 'back_online' | 'high_latency' | 'packet_loss' | string;
+type AlertType = 'new_device' | 'device_reported' | 'risky_port' | 'unreachable' | 'back_online' | 'high_latency' | 'packet_loss' | string;
 export type Alert = {
   id: string;
   site_id: string;

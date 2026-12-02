@@ -100,6 +100,11 @@ export const GLYPHS = {
   pulse: { outline: [s('M2.75 12h4l2.5-6.25 4.5 12.5 2.5-6.25h5')] },
   person: { outline: [s(circle(12, 8, 3.75)), s('M4.75 20.25a7.25 7.25 0 0 1 14.5 0')] },
   doc: { outline: [s('M13.75 2.75H6.75a2 2 0 0 0-2 2v14.5a2 2 0 0 0 2 2h10.5a2 2 0 0 0 2-2V8.25Z'), s('M13.75 2.75v5.5h5.5'), s('M8.5 13h7'), s('M8.5 16.75h5')] },
+  // Security Checkup: a shield with a check; copy (two sheets) for the hardware address.
+  shield: {
+    outline: [s('M12 2.75 4.75 5.5v5.75c0 4.6 3.05 8.4 7.25 10 4.2-1.6 7.25-5.4 7.25-10V5.5Z'), s('M8.75 12.25l2.25 2.25 4.25-4.5')],
+  },
+  copy: { outline: [s(rect(8.75, 8.75, 12.5, 12.5, 2)), s('M15.25 8.75V4.75a2 2 0 0 0-2-2h-8.5a2 2 0 0 0-2 2v8.5a2 2 0 0 0 2 2h4')] },
 } satisfies Record<string, Glyph>;
 
 export type IconName = keyof typeof GLYPHS;

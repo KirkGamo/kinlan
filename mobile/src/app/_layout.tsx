@@ -226,6 +226,19 @@ function Routes({
             animation: 'slide_from_right',
           }}
         />
+        <Stack.Screen
+          name="checkup"
+          options={{
+            headerShown: true,
+            title: 'Security Checkup',
+            headerTitle: () => null, // the screen leads with its own large title
+            headerStyle: { backgroundColor: colors.bg },
+            headerTintColor: colors.text,
+            headerTitleStyle: { fontFamily: FONT_FAMILY, fontWeight: '600' },
+            headerShadowVisible: false,
+            animation: 'slide_from_right',
+          }}
+        />
       </Stack.Protected>
       <Stack.Protected guard={signedIn} redirectTo="/welcome">
         <Stack.Screen name="onboarding" />

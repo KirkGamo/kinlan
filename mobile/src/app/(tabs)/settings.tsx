@@ -252,7 +252,7 @@ function AlertsSection({ circle }: { circle: Circle }) {
 
 const PUSH_ROWS: { key: keyof NotificationSwitches; title: string; hint: string }[] = [
   { key: 'outages', title: 'Outages', hint: 'A site goes down, or comes back online.' },
-  { key: 'new_devices', title: 'New devices', hint: 'Someone new joins a network.' },
+  { key: 'new_devices', title: 'New devices', hint: 'Someone new joins a network, or a member doesn’t recognise a device.' },
   { key: 'security', title: 'Risky open ports', hint: 'A device has a service open that it shouldn’t.' },
   { key: 'performance', title: 'Slow internet and lost data', hint: 'Off by default: these stay in the Alerts tab.' },
 ];

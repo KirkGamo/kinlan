@@ -23,4 +23,5 @@ export const keys = {
   diagnoses: (siteId: Id) => ['sites', siteId, 'diagnoses'] as const,
   device: (deviceId: Id) => ['devices', deviceId] as const,
   command: (commandId: Id) => ['commands', commandId] as const,
+  checkup: (siteId: Id) => ['sites', siteId, 'checkup'] as const,
 };

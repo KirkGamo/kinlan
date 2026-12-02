@@ -5,6 +5,8 @@ import { clock, day } from '@/features/overview/model';
 /** Severity as icon + word (never colour alone); "back online" reads as good news. */
 export function severity(a: Alert): { tone: ChipTone; label: string } {
   if (a.type === 'back_online') return { tone: 'ok', label: 'Back online' };
+  // A member doesn't recognise a device: a warning, worded as what happened.
+  if (a.type === 'device_reported') return { tone: 'new', label: 'Reported' };
   if (a.severity === 'critical') return { tone: 'down', label: 'Critical' };
   if (a.severity === 'warning') return { tone: 'new', label: 'Warning' };
   return { tone: 'neutral', label: 'Info' };
@@ -12,7 +14,7 @@ export function severity(a: Alert): { tone: ChipTone; label: string } {
 
 /** Where tapping an alert goes: the device it's about, or Diagnose for connection problems. */
 export function deviceOf(a: Alert): string | null {
-  if (a.type !== 'new_device' && a.type !== 'risky_port') return null;
+  if (a.type !== 'new_device' && a.type !== 'risky_port' && a.type !== 'device_reported') return null;
   return a.subject_ref?.split(':')[0] ?? null;
 }
 

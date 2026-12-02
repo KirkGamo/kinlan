@@ -97,7 +97,7 @@ export const toSession = (pair: TokenPair): Session => ({
 
 // ---------------------------------------------------------------- requests
 
-type Options = { method?: 'GET' | 'POST' | 'PATCH' | 'DELETE'; body?: unknown; auth?: boolean };
+type Options = { method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; body?: unknown; auth?: boolean };
 
 async function send(path: string, { method = 'GET', body, auth = true }: Options): Promise<Response> {
   const headers: Record<string, string> = { Accept: 'application/json' };
