@@ -308,6 +308,25 @@ class Device(Base):
     )
 
 
+class DeviceMac(Base):
+    """A MAC a device has used: its earlier private (randomised) addresses, so a scan that shows
+    one again maps to the same device (app/device_identity.py). One device per MAC per site."""
+
+    __tablename__ = "device_macs"
+
+    id: Mapped[uuid.UUID] = _id()
+    device_id: Mapped[uuid.UUID] = _fk("devices.id")
+    site_id: Mapped[uuid.UUID] = _fk("sites.id")
+    mac: Mapped[str] = mapped_column(String(17))
+    first_seen_at: Mapped[datetime] = _ts(default=True)
+    last_seen_at: Mapped[datetime] = _ts(default=True)
+
+    __table_args__ = (
+        UniqueConstraint("device_id", "mac", name="uq_device_macs_device_id_mac"),
+        UniqueConstraint("site_id", "mac", name="uq_device_macs_site_id_mac"),
+    )
+
+
 class PingSample(Base):
     __tablename__ = "ping_samples"
 

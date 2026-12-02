@@ -16,6 +16,7 @@ from sqlalchemy import insert, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app import alerts, checkup, ports
+from app import device_identity as identity
 from app.agent_auth import CurrentAgent, GzipRoute, check_version
 from app.agent_schemas import (
     CommandBatch,
@@ -144,6 +145,11 @@ def _store_devices(db: DB, site: Site, body: IngestIn, now: datetime) -> tuple[i
             )
         )
     }
+    # A private MAC that changed is the same device (alias history, then hostname): it keeps
+    # its name, owner and trust, and it isn't new (app/device_identity.py).
+    for mac, device in identity.match_unknown(db, site.id, body.devices, existing).items():
+        identity.switch_mac(db, device, mac, now)
+        existing[mac] = device
     gateway = str(body.netinfo.gateway) if body.netinfo and body.netinfo.gateway else None
     scan_every = (
         timedelta(seconds=body.scan_interval_s) if body.scan_interval_s else DEFAULT_SCAN_INTERVAL
@@ -396,7 +402,12 @@ def command_result(
         body.result if body.ok else {"error": body.error or "The agent reported a failure."}
     )
     cmd.finished_at = now
-    if cmd.type == "ping_test" and body.ok and body.result:
+    if (
+        cmd.type == "ping_test"
+        and body.ok
+        and body.result
+        and db.get(Device, uuid.UUID(cmd.params["device_id"])) is not None  # not forgotten
+    ):
         r = body.result
         db.add(
             PingTest(
