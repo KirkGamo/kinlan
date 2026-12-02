@@ -1,0 +1,510 @@
+import { Fragment, useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
+import { Pressable, View } from 'react-native';
+import {
+  GestureDetector,
+  usePanGesture,
+  usePinchGesture,
+  useSimultaneousGestures,
+  useTapGesture,
+} from 'react-native-gesture-handler';
+import Animated, {
+  useAnimatedReaction,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
+import Svg, { Circle, G, Line, Text as SvgText, TSpan } from 'react-native-svg';
+import { scheduleOnRN } from 'react-native-worklets';
+
+import type { DeviceType } from '@/api/overview';
+import { decorative, IconGlyph, type IconName } from '@/components/ui';
+import { initials } from '@/features/account/avatar';
+import { FONT_FAMILY, makeStyles, motion, touch, useTheme } from '@/theme';
+
+import { DEVICE_ICONS } from '../icons';
+import { GEO, type Box, type MapLayout, type PlacedCluster } from './layout';
+
+/** Zoom range over the fitted map. */
+export const MAX_ZOOM = 3;
+/** How long a node waits for a second tap (a double-tap zooms instead of opening it). */
+const TAP_WAIT = 260;
+
+export type LinkStyle = { color: string; width: number; dashed: boolean };
+export type NodeLook = {
+  id: string;
+  name: string;
+  type: DeviceType;
+  ring: string;
+  opacity: number;
+  badge: { icon: IconName; color: string; word: string } | null;
+  link: LinkStyle;
+  /** "{name}, {owner}, {status}" for screen readers. */
+  a11y: string;
+  selected: boolean;
+};
+export type ClusterLook = { title: string; me: boolean; selected: boolean; opacity: number; a11y: string };
+export type CentreLook = {
+  ring: string;
+  opacity: number;
+  /** The link to the router, and its measured value. */
+  link?: LinkStyle & { text: string; textColor: string };
+  a11y?: string;
+  selected?: boolean;
+};
+export type MapViewHandle = { fit: () => void; focus: (box: Box) => void };
+
+/** A fitted axis: centred when it's smaller than the view, otherwise kept covering it. */
+function clampAxis(t: number, size: number, view: number): number {
+  'worklet';
+  if (size <= view) return (view - size) / 2;
+  return Math.min(0, Math.max(view - size, t));
+}
+
+/**
+ * The map's drawing and gestures. The whole map is scaled to fit the width (zoom 1); pinch zooms
+ * to 3x around the fingers, one finger pans once zoomed in (at 1x a finger scrolls the page, and
+ * two fingers move the map as part of the pinch), and a double-tap zooms onto the nearest cluster,
+ * or back out. Under Reduce Motion, Fit and double-tap jump instead of animating.
+ *
+ * Nodes are drawn in SVG; a transparent button sits over each one, so every device is its own
+ * screen-reader button with a touch area of at least 48 dp where neighbours allow.
+ */
+export function MapView({
+  ref,
+  layout,
+  width,
+  nodes,
+  clusters,
+  router,
+  internet,
+  pc,
+  onNode,
+  onCluster,
+}: {
+  ref?: Ref<MapViewHandle>;
+  layout: MapLayout;
+  /** The view's width; its height follows the fitted map. */
+  width: number;
+  nodes: Record<string, NodeLook>;
+  clusters: Record<string, ClusterLook>;
+  router: CentreLook;
+  internet: CentreLook;
+  pc: CentreLook;
+  onNode: (id: string) => void;
+  onCluster: (key: string) => void;
+}) {
+  const styles = useStyles();
+  const { colors } = useTheme();
+  const reduce = useReducedMotion();
+  const W = layout.width;
+  const H = layout.height;
+  const k0 = Math.min(1, width / W);
+  const vw = width;
+  const vh = Math.ceil(H * k0);
+
+  const z = useSharedValue(1);
+  const tx = useSharedValue(clampAxis(0, W * k0, vw));
+  const ty = useSharedValue(0);
+  // Where a gesture started.
+  const sz = useSharedValue(1);
+  const sx = useSharedValue(0);
+  const sy = useSharedValue(0);
+  const fx = useSharedValue(0);
+  const fy = useSharedValue(0);
+  const pinching = useSharedValue(false);
+
+  // Labels follow the zoom in quarter steps (a re-render per step, not per frame).
+  const [zoom, setZoom] = useState(1);
+  useAnimatedReaction(
+    () => (z.get() <= 1.001 ? 1 : Math.max(1.25, Math.round(z.get() * 4) / 4)),
+    (step, prev) => {
+      if (step !== prev) scheduleOnRN(setZoom, step);
+    },
+  );
+
+  // A new size (a device joined, the phone turned): back to the fitted map.
+  useEffect(() => {
+    z.set(1);
+    tx.set(clampAxis(0, W * k0, vw));
+    ty.set(0);
+  }, [W, H, k0, vw, z, tx, ty]);
+
+  const go = (nz: number, cx: number, cy: number) => {
+    'worklet';
+    const k = k0 * nz;
+    const x = clampAxis(vw / 2 - k * cx, k * W, vw);
+    const y = clampAxis(vh / 2 - k * cy, k * H, vh);
+    if (reduce) {
+      z.set(nz);
+      tx.set(x);
+      ty.set(y);
+      return;
+    }
+    const cfg = { duration: motion.screen, easing: motion.easing.standard };
+    z.set(withTiming(nz, cfg));
+    tx.set(withTiming(x, cfg));
+    ty.set(withTiming(y, cfg));
+  };
+  const focus = (b: Box) => {
+    'worklet';
+    const fit = Math.min(vw / ((b.x1 - b.x0) * k0), vh / ((b.y1 - b.y0) * k0));
+    go(Math.min(MAX_ZOOM, Math.max(1, fit)), (b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2);
+  };
+  useImperativeHandle(ref, () => ({ fit: () => go(1, W / 2, H / 2), focus }));
+
+  // A node's tap waits briefly, so a double-tap on it zooms rather than opening its sheet.
+  const pending = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cancelPending = () => {
+    if (pending.current) clearTimeout(pending.current);
+    pending.current = null;
+  };
+  const later = (fn: () => void) => {
+    cancelPending();
+    pending.current = setTimeout(() => {
+      pending.current = null;
+      fn();
+    }, TAP_WAIT);
+  };
+  useEffect(() => cancelPending, []);
+
+  const boxes = layout.clusters.map((c) => c.box);
+  const pinch = usePinchGesture({
+    onActivate: (e) => {
+      'worklet';
+      pinching.set(true);
+      sz.set(z.get());
+      sx.set(tx.get());
+      sy.set(ty.get());
+      fx.set(e.focalX);
+      fy.set(e.focalY);
+    },
+    onUpdate: (e) => {
+      'worklet';
+      const nz = Math.min(MAX_ZOOM, Math.max(1, sz.get() * e.scale));
+      const k1 = k0 * sz.get();
+      const k2 = k0 * nz;
+      // The map point first under the fingers stays under them as they move and spread.
+      const wx = (fx.get() - sx.get()) / k1;
+      const wy = (fy.get() - sy.get()) / k1;
+      z.set(nz);
+      tx.set(clampAxis(e.focalX - k2 * wx, k2 * W, vw));
+      ty.set(clampAxis(e.focalY - k2 * wy, k2 * H, vh));
+    },
+    onFinalize: () => {
+      'worklet';
+      pinching.set(false);
+    },
+  });
+  const pan = usePanGesture({
+    enabled: zoom > 1,
+    maxPointers: 1,
+    onActivate: () => {
+      'worklet';
+      sx.set(tx.get());
+      sy.set(ty.get());
+    },
+    onUpdate: (e) => {
+      'worklet';
+      if (pinching.get()) return;
+      const k = k0 * z.get();
+      tx.set(clampAxis(sx.get() + e.translationX, k * W, vw));
+      ty.set(clampAxis(sy.get() + e.translationY, k * H, vh));
+    },
+  });
+  const doubleTap = useTapGesture({
+    numberOfTaps: 2,
+    onActivate: (e) => {
+      'worklet';
+      scheduleOnRN(cancelPending);
+      if (z.get() > 1.4) {
+        go(1, W / 2, H / 2);
+        return;
+      }
+      const k = k0 * z.get();
+      const wx = (e.x - tx.get()) / k;
+      const wy = (e.y - ty.get()) / k;
+      let best = -1;
+      let bestD = Infinity;
+      for (let i = 0; i < boxes.length; i++) {
+        const b = boxes[i];
+        const dx = Math.max(b.x0 - wx, 0, wx - b.x1);
+        const dy = Math.max(b.y0 - wy, 0, wy - b.y1);
+        const d = dx * dx + dy * dy;
+        if (d < bestD) {
+          bestD = d;
+          best = i;
+        }
+      }
+      if (best >= 0) focus(boxes[best]);
+      else go(2, wx, wy);
+    },
+  });
+  const gestures = useSimultaneousGestures(pinch, pan, doubleTap);
+
+  const moved = useAnimatedStyle(() => ({
+    transform: [{ translateX: tx.get() }, { translateY: ty.get() }, { scale: k0 * z.get() }],
+  }));
+
+  // Text keeps about the same size on screen at any zoom.
+  const k = k0 * zoom;
+  const fs = 11 / k;
+  const byCluster = new Map(layout.clusters.map((c) => [c.key, c]));
+  const hitFor = (pitch: number) => Math.max(GEO.node * 2, Math.min(pitch, touch.min / k));
+
+  const { router: r, internet: inet, pc: p } = layout;
+  const centreLink = (to: { x: number; y: number }, look: CentreLook, key: string) =>
+    look.link ? (
+      <Fragment key={key}>
+        <Line
+          x1={r.x}
+          y1={r.y}
+          x2={to.x}
+          y2={to.y}
+          stroke={look.link.color}
+          strokeWidth={look.link.width}
+          strokeDasharray={look.link.dashed ? '6 6' : undefined}
+        />
+        <SvgText
+          x={r.x + 6 / k}
+          y={(r.y + to.y) / 2 + fs / 3}
+          fill={look.link.textColor}
+          fontSize={fs}
+          fontWeight="700"
+          fontFamily={FONT_FAMILY}>
+          {look.link.text}
+        </SvgText>
+      </Fragment>
+    ) : null;
+
+  return (
+    <GestureDetector gesture={gestures}>
+      <View style={[styles.view, { width: vw, height: vh }]}>
+        <Animated.View style={[styles.world, { width: W, height: H }, moved]}>
+          <Svg width={W} height={H} {...decorative}>
+            {/* Links first, so nodes sit on top. Trunks group devices by person; they aren't measured. */}
+            {layout.clusters.map((c) => (
+              <Line
+                key={`t-${c.key}`}
+                x1={r.x}
+                y1={r.y}
+                x2={c.x}
+                y2={c.y}
+                stroke={colors.separator}
+                strokeWidth={1.5}
+                strokeDasharray="2 5"
+                opacity={clusters[c.key]?.opacity ?? 1}
+              />
+            ))}
+            {layout.nodes.map((n) => {
+              const look = nodes[n.id];
+              const c = byCluster.get(n.cluster);
+              if (!look || !c) return null;
+              return (
+                <Line
+                  key={`l-${n.id}`}
+                  x1={c.x}
+                  y1={c.y}
+                  x2={n.x}
+                  y2={n.y}
+                  stroke={look.selected ? colors.tint : look.link.color}
+                  strokeWidth={look.selected ? 2.5 : look.link.width}
+                  strokeDasharray={look.link.dashed ? '5 4' : undefined}
+                  opacity={look.opacity}
+                />
+              );
+            })}
+            {centreLink(inet, internet, 'li')}
+            {centreLink(p, pc, 'lp')}
+
+            {layout.clusters.map((c) => (
+              <ClusterMark key={c.key} c={c} look={clusters[c.key]} k={k} />
+            ))}
+            <CentreNode x={inet.x} y={inet.y} type="internet" look={internet} label="Internet" above fs={fs} />
+            <CentreNode x={r.x} y={r.y} type="router" look={router} big fs={fs} />
+            <CentreNode x={p.x} y={p.y} type="computer" look={pc} label="Agent PC" fs={fs} />
+            {layout.nodes.map((n) => {
+              const look = nodes[n.id];
+              const c = byCluster.get(n.cluster);
+              return look && c ? <DeviceNode key={n.id} x={n.x} y={n.y} look={look} pitch={c.pitch} k={k} /> : null;
+            })}
+          </Svg>
+
+          {/* The buttons: one per device, avatar, router and PC. */}
+          {layout.clusters.map((c) => {
+            const look = clusters[c.key];
+            const size = Math.max(GEO.avatar * 2 + 8, touch.min / k);
+            return look ? (
+              <Pressable
+                key={`b-${c.key}`}
+                onPress={() => later(() => onCluster(c.key))}
+                accessibilityRole="button"
+                accessibilityLabel={look.a11y}
+                accessibilityState={{ selected: look.selected }}
+                style={[styles.hit, { left: c.x - size / 2, top: c.y - size / 2, width: size, height: size, borderRadius: size / 2 }]}
+              />
+            ) : null;
+          })}
+          {[
+            { id: r.id, x: r.x, y: r.y, look: router },
+            { id: p.id, x: p.x, y: p.y, look: pc },
+          ].map((b) => {
+            const size = Math.max(GEO.router * 2, touch.min / k);
+            return b.id && b.look.a11y ? (
+              <Pressable
+                key={`b-${b.id}`}
+                onPress={() => later(() => onNode(b.id!))}
+                accessibilityRole="button"
+                accessibilityLabel={b.look.a11y}
+                accessibilityState={{ selected: !!b.look.selected }}
+                style={[styles.hit, { left: b.x - size / 2, top: b.y - size / 2, width: size, height: size, borderRadius: size / 2 }]}
+              />
+            ) : null;
+          })}
+          {layout.nodes.map((n) => {
+            const look = nodes[n.id];
+            const c = byCluster.get(n.cluster);
+            if (!look || !c) return null;
+            const size = hitFor(c.pitch);
+            return (
+              <Pressable
+                key={`b-${n.id}`}
+                onPress={() => later(() => onNode(n.id))}
+                accessibilityRole="button"
+                accessibilityLabel={look.a11y}
+                accessibilityHint="Opens the device"
+                accessibilityState={{ selected: look.selected }}
+                style={[styles.hit, { left: n.x - size / 2, top: n.y - size / 2, width: size, height: size, borderRadius: size / 2 }]}
+              />
+            );
+          })}
+        </Animated.View>
+      </View>
+    </GestureDetector>
+  );
+}
+
+function DeviceNode({ x, y, look, pitch, k }: { x: number; y: number; look: NodeLook; pitch: number; k: number }) {
+  const { colors } = useTheme();
+  const R = GEO.node;
+  const icon = 18;
+  // A label shows once its neighbours are far enough apart on screen, cut to the room it has.
+  const chars = Math.floor((pitch * k - 8) / 6.5);
+  const show = chars >= 5 || look.selected;
+  const room = Math.max(chars, look.selected ? 14 : 0);
+  const fs = 11 / k;
+  const word = look.badge && look.badge.word.length + 4 <= room ? look.badge.word : null;
+  const nameRoom = room - (word ? word.length + 3 : 0);
+  const name = look.name.length > nameRoom ? `${look.name.slice(0, Math.max(1, nameRoom - 1))}…` : look.name;
+  return (
+    <G opacity={look.opacity}>
+      {look.selected ? <Circle cx={x} cy={y} r={R + 5} fill="none" stroke={colors.tint} strokeWidth={3} /> : null}
+      {/* Opaque, so the links under a node don't show through it. */}
+      <Circle cx={x} cy={y} r={R} fill={colors.tertiaryGroupedBackground} stroke={look.ring} strokeWidth={2.5} />
+      <G transform={`translate(${x - icon / 2} ${y - icon / 2}) scale(${icon / 24})`}>
+        <IconGlyph name={DEVICE_ICONS[look.type]} color={colors.text} weight={1.75} />
+      </G>
+      {look.badge ? (
+        <>
+          <Circle cx={x + R * 0.8} cy={y - R * 0.8} r={8} fill={look.badge.color} stroke={colors.secondaryGroupedBackground} strokeWidth={1.5} />
+          <G transform={`translate(${x + R * 0.8 - 5.5} ${y - R * 0.8 - 5.5}) scale(${11 / 24})`}>
+            <IconGlyph name={look.badge.icon} color={colors.secondaryGroupedBackground} weight={3} />
+          </G>
+        </>
+      ) : null}
+      {show ? (
+        <SvgText x={x} y={y + R + 3 + fs} fontSize={fs} fontWeight="600" fontFamily={FONT_FAMILY} textAnchor="middle" fill={colors.text2}>
+          {word ? <TSpan fill={look.badge!.color}>{`${word} · `}</TSpan> : null}
+          <TSpan>{name}</TSpan>
+        </SvgText>
+      ) : null}
+    </G>
+  );
+}
+
+function ClusterMark({ c, look, k }: { c: PlacedCluster; look: ClusterLook | undefined; k: number }) {
+  const { colors } = useTheme();
+  if (!look) return null;
+  const fs = 12 / k;
+  const room = Math.floor(((c.box.x1 - c.box.x0) * k) / 7);
+  const title = look.title.length > room ? `${look.title.slice(0, Math.max(1, room - 1))}…` : look.title;
+  return (
+    <G opacity={look.opacity}>
+      {room >= 3 ? (
+        <SvgText x={(c.box.x0 + c.box.x1) / 2} y={c.titleY} fontSize={fs} fontWeight="600" fontFamily={FONT_FAMILY} textAnchor="middle" fill={colors.text}>
+          {title}
+        </SvgText>
+      ) : null}
+      {look.selected ? <Circle cx={c.x} cy={c.y} r={GEO.avatar + 5} fill="none" stroke={colors.tint} strokeWidth={3} /> : null}
+      {/* An avatar (DESIGN.md): yellow for you, grey for everyone else, never a status colour. */}
+      <Circle
+        cx={c.x}
+        cy={c.y}
+        r={GEO.avatar}
+        fill={look.me ? colors.yellow : colors.tertiaryGroupedBackground}
+        stroke={look.me ? colors.yellow : colors.opaqueSeparator}
+        strokeWidth={1}
+      />
+      {c.kind === 'member' ? (
+        <SvgText x={c.x} y={c.y + 4.5} fontSize={12} fontWeight="600" fontFamily={FONT_FAMILY} textAnchor="middle" fill={look.me ? colors.onYellow : colors.text}>
+          {initials(c.name)}
+        </SvgText>
+      ) : (
+        <G transform={`translate(${c.x - 9} ${c.y - 9}) scale(${18 / 24})`}>
+          <IconGlyph name={c.kind === 'shared' ? 'devices' : 'question'} color={colors.text} weight={1.75} />
+        </G>
+      )}
+    </G>
+  );
+}
+
+function CentreNode({
+  x,
+  y,
+  type,
+  look,
+  label,
+  above,
+  big,
+  fs,
+}: {
+  x: number;
+  y: number;
+  type: DeviceType | 'internet';
+  look: CentreLook;
+  label?: string;
+  above?: boolean;
+  big?: boolean;
+  fs: number;
+}) {
+  const { colors } = useTheme();
+  const R = big ? GEO.router : GEO.node;
+  const icon = big ? 26 : 18;
+  return (
+    <G opacity={look.opacity}>
+      {look.selected ? <Circle cx={x} cy={y} r={R + 5} fill="none" stroke={colors.tint} strokeWidth={3} /> : null}
+      <Circle cx={x} cy={y} r={R} fill={colors.tertiaryGroupedBackground} stroke={look.ring} strokeWidth={2.5} />
+      <G transform={`translate(${x - icon / 2} ${y - icon / 2}) scale(${icon / 24})`}>
+        <IconGlyph name={DEVICE_ICONS[type]} color={colors.text} weight={1.75} />
+      </G>
+      {label ? (
+        <SvgText
+          x={x}
+          y={above ? y - R - 5 : y + R + 3 + fs}
+          fontSize={fs}
+          fontWeight="600"
+          fontFamily={FONT_FAMILY}
+          textAnchor="middle"
+          fill={colors.text2}>
+          {label}
+        </SvgText>
+      ) : null}
+    </G>
+  );
+}
+
+const useStyles = makeStyles(() => ({
+  view: { overflow: 'hidden' },
+  world: { position: 'absolute', left: 0, top: 0, transformOrigin: 'left top' },
+  hit: { position: 'absolute' },
+}));

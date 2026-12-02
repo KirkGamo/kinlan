@@ -202,13 +202,14 @@ function Live({ circle, site, sites, canManage }: { circle: Circle; site: Site; 
     body = (
       <DeviceMap
         devices={list}
+        members={members.data ?? []}
+        meId={meId}
         filter={filter}
         query={query}
         summary={summary.data}
         gatewayIp={site.gateway_ip}
         selectedId={selected}
         onSelect={setSelected}
-        onMore={() => setView('status')}
         stale={stale}
       />
     );
