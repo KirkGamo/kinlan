@@ -275,6 +275,23 @@ def test_payload_carries_diagnoses_and_the_scan_interval():
     assert "scan_interval_s" not in build_payload(Batch("b-3", rows), version="0.1.0")
 
 
+def test_payload_carries_the_newest_security_check_of_each_kind():
+    from kinlan_agent.uploader import Batch
+
+    def check(i, kind, ok, day):
+        payload = {"kind": kind, "ok": ok, "detail": {}, "checked_at": f"2026-12-0{day}T03:00:00Z"}
+        return type("Row", (), {"id": i, "kind": "security_check", "payload": payload})()
+
+    rows = [check(1, "upnp", False, 1), check(2, "dns", True, 1), check(3, "upnp", True, 2)]
+    payload = build_payload(Batch("b-4", rows), version="1.4.0")
+    by_kind = {c["kind"]: c for c in payload["security_checks"]}
+    assert len(payload["security_checks"]) == 2
+    assert by_kind["upnp"]["ok"] is True and by_kind["upnp"]["checked_at"].startswith("2026-12-02")
+    # Without any, the field is left out, as older agents send it.
+    other = [type("Row", (), {"id": 9, "kind": "mystery", "payload": {}})()]
+    assert "security_checks" not in build_payload(Batch("b-5", other))
+
+
 def test_run_drains_a_backlog_then_waits(buffer):
     buffer.add_many("sample", [sample(i) for i in range(5)])
     server = FakeServer()

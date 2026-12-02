@@ -71,6 +71,7 @@ def build_payload(
     }
     if scan_interval_s:
         payload["scan_interval_s"] = scan_interval_s  # the server's offline rule follows it
+    security: dict[str, dict] = {}  # the newest result per kind; the server keeps only that
     for item in batch.items:
         if item.kind == "sample":
             payload["samples"].append(item.payload)
@@ -88,8 +89,12 @@ def build_payload(
             payload["diagnoses"].append(item.payload)
         elif item.kind == "port_check":
             payload["port_checks"].append(item.payload)
+        elif item.kind == "security_check":
+            security[item.payload.get("kind", "")] = item.payload
         else:
             log.warning("skipping unknown outbox item kind %r", item.kind)
+    if security:  # at most 3, under the server's limit of 10
+        payload["security_checks"] = list(security.values())
     return payload
 
 

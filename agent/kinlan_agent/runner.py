@@ -6,7 +6,9 @@ Background threads share one SQLite buffer:
   outbox, and a diagnose runs automatically when an outage starts;
 * **scanner**: a device scan every 5 minutes (plus hourly buffer cleanup);
 * **uploader**: sends the outbox every 30 s, draining any backlog oldest first;
-* **commands**: long-polls the server and runs scan, ping test and diagnose on request;
+* **commands**: long-polls the server and runs scan, ping test, diagnose, port check and the
+  Security Checkup's "Check again" (``security_check``) on request;
+* **ports**: once a day, the risky-port check plus the router checks (securitycheck.py);
 * **network**: every minute, checks that this PC is still on its site's network
   (homenet.py). Elsewhere the agent stays quiet: no samples, scans or commands.
 
@@ -40,6 +42,7 @@ from kinlan_agent import (
     netinfo,
     pingtest,
     portcheck,
+    securitycheck,
 )
 from kinlan_agent import config as config_module
 from kinlan_agent.buffer import Buffer
@@ -67,6 +70,7 @@ class CloudDeps:
     run_diagnose: Callable[..., diagnose.Diagnosis] = diagnose.run
     ping_test: Callable[..., pingtest.PingStats] = pingtest.ping_test
     port_check: Callable[..., portcheck.PortCheck] = portcheck.check
+    security_checks: Callable[..., list[dict]] = securitycheck.run_all
     send: Callable[[str, int], EchoReply] = echo
     gateway_mac: Callable[[str], str | None] = homenet.resolve_mac
     # Setup may record the network later; run_sites rereads each site's own entry.
@@ -93,7 +97,8 @@ class NotOnSiteNetwork(RuntimeError):
 def execute(command: dict, runtime: Runtime) -> tuple[bool, dict | None, str | None]:
     """Run one command; returns (ok, result, error) for POST /agent/commands/{id}/result."""
     kind, params = command.get("type"), command.get("params") or {}
-    if kind in ("scan", "ping_test", "diagnose", "port_check") and not runtime.active:
+    on_site_only = ("scan", "ping_test", "diagnose", "port_check", "security_check")
+    if kind in on_site_only and not runtime.active:
         return False, None, runtime.not_here()
     try:
         if kind == "scan":
@@ -130,6 +135,16 @@ def execute(command: dict, runtime: Runtime) -> tuple[bool, dict | None, str | N
             given = [portcheck.Target(t["mac"], t["ip"]) for t in params.get("targets") or []]
             result = runtime.port_check_now(given or None)
             return True, result.to_dict(), None
+        if kind == "security_check":
+            # "Check again": the same targets as a whole-site port check, then the router checks.
+            given = [portcheck.Target(t["mac"], t["ip"]) for t in params.get("targets") or []]
+            try:
+                port_check = runtime.port_check_now(given or None).to_dict()
+            except Exception:
+                log.exception("port check for security_check failed")
+                port_check = None  # the router checks still count
+            checks = runtime.security_checks_now()
+            return True, {"port_check": port_check, "security_checks": checks}, None
         return False, None, f"This agent doesn't know the command {kind!r}."
     except NotOnSiteNetwork as exc:
         return False, None, str(exc)
@@ -510,7 +525,25 @@ class Runtime:
         if not self.active:
             log.info("port check skipped: %s", self.not_here())
             return
-        self.buffer.add("port_check", self.port_check_now().to_dict())
+        try:
+            self.buffer.add("port_check", self.port_check_now().to_dict())
+        finally:  # the router checks run even if the port check failed
+            checks = self.security_checks_now()
+            if checks:
+                self.buffer.add_many("security_check", checks)
+
+    def security_checks_now(self) -> list[dict]:
+        """UPnP, the router's HTTP settings page and DNS answers; [] if they couldn't run."""
+        gateway = self.info.gateway if self.info else None
+        local_ip = self.info.local_ip if self.info else None
+        try:
+            checks = self.deps.security_checks(gateway, local_ip)
+        except Exception:
+            log.exception("security checks failed")
+            return []
+        summary = ", ".join(f"{c['kind']} {'ok' if c['ok'] else 'ISSUE'}" for c in checks)
+        log.info("security checks: %s", summary or "none ran")
+        return checks
 
 
 def seconds_until(at: str, now: datetime | None = None) -> float:
