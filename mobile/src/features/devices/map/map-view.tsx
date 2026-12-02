@@ -1,5 +1,7 @@
 import { Fragment, useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
-import { AccessibilityInfo, Pressable, View, type HostInstance } from 'react-native';
+import { Pressable, View, type HostInstance } from 'react-native';
+
+import { moveFocus } from './a11y';
 import {
   GestureDetector,
   useExclusiveGestures,
@@ -317,7 +319,7 @@ export function MapView({
     },
     focusNode: (id: string) => {
       const v = hitRefs.current.get(id);
-      if (v) AccessibilityInfo.sendAccessibilityEvent(v, 'focus');
+      moveFocus(v);
     },
     nudge: () => {
       holdDrift();

@@ -1,5 +1,7 @@
 import { useEffect, useRef } from 'react';
-import { AccessibilityInfo, Pressable, View, type HostInstance } from 'react-native';
+import { Pressable, View, type HostInstance } from 'react-native';
+
+import { moveFocus } from './a11y';
 import Animated, { FadeIn, FadeOut, SlideInDown, SlideOutDown, useReducedMotion } from 'react-native-reanimated';
 
 import type { Device } from '@/api/overview';
@@ -48,7 +50,7 @@ export function PeekCard({
   useEffect(() => {
     // After the panel has arrived, so the screen reader reads it from the top.
     const t = setTimeout(() => {
-      if (title.current) AccessibilityInfo.sendAccessibilityEvent(title.current, 'focus');
+      moveFocus(title.current);
     }, motion.small);
     return () => clearTimeout(t);
   }, [d.id]);
