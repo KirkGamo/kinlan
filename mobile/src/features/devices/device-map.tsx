@@ -1,49 +1,45 @@
-import { useState } from 'react';
-import { View, type LayoutChangeEvent } from 'react-native';
-import Svg, { Circle, G, Line, Text as SvgText } from 'react-native-svg';
+import { useMemo, useRef, useState } from 'react';
+import { Pressable, View, type LayoutChangeEvent } from 'react-native';
 
 import type { SiteSummary } from '@/api/circles';
-import type { Device, DeviceType } from '@/api/overview';
-import { Card, described, IconGlyph, Text } from '@/components/ui';
-import { ms } from '@/features/overview/model';
-import { FONT_FAMILY, makeStyles, space, touch, useTheme } from '@/theme';
+import type { Device, Member } from '@/api/overview';
+import { Card, Icon, Text, type IconName } from '@/components/ui';
+import { haptics } from '@/haptics';
+import { useNow } from '@/hooks/use-now';
+import { makeStyles, radius, space, touch, useTheme } from '@/theme';
 
-import { DEVICE_ICONS } from './icons';
-import { matches, searchMatches, type Filter } from './model';
+import { boundsOf, layoutMap, type Point } from './map/layout';
+import { MapLegend } from './map/legend';
+import { MapView, type CentreLook, type ClusterLook, type MapViewHandle, type NodeLook } from './map/map-view';
+import { deviceLink, gatewayLink, internetLink, PROBLEMS, presenceWord, problemsOf, toneColor, type LinkLook } from './map/status';
+import { matches, ownerName, searchMatches, type Filter } from './model';
 
-const NODE = 20; // node radius
-const MIN_GAP = 54;
-const MIN_HEIGHT = 340; // ring spacing between node centres: a 32-dp node, its 14-dp label and a gap
-
-type Node = {
-  key: string;
-  x: number;
-  y: number;
-  label: string;
-  type: DeviceType | 'internet';
-  ring: string;
-  badge?: string;
-  device?: Device;
-  dim: boolean;
-};
+/** Faded: filtered out, someone else's while a person is picked, or not a problem in Show problems. */
+const FADED = 0.25;
+/** Offline devices dim a little, so the ones on the network stand out. */
+const OFFLINE = 0.5;
 
 /**
- * The logical network map (briefs.md section 2): the router in the middle, the internet above,
- * every device around it. Links carry live numbers; a provider outage breaks the internet link
- * and a router failure breaks the agent PC's link. It shows who shares the network, not wiring.
+ * The network map (briefs.md section 2; Plan C): who shares the network, grouped by person, not
+ * how it's wired. The router in the middle, the internet above, the agent's PC below, and each
+ * person's devices around their avatar. Pinch, pan and double-tap zoom; Fit resets; Show problems
+ * fades everything else and zooms onto what needs attention. Links carry measured numbers only.
  */
 export function DeviceMap({
   devices,
+  members,
+  meId,
   filter,
   query = '',
   summary,
   gatewayIp,
   selectedId,
   onSelect,
-  onMore,
   stale,
 }: {
   devices: Device[];
+  members: Member[];
+  meId?: string;
   filter: Filter;
   /** The search under the title: devices that don't match fade back, like the filter. */
   query?: string;
@@ -51,236 +47,212 @@ export function DeviceMap({
   gatewayIp: string | null;
   selectedId: string | null;
   onSelect: (id: string) => void;
-  /** The "+N more" node: open the full list. */
-  onMore: () => void;
   stale: boolean;
 }) {
   const styles = useStyles();
   const { colors } = useTheme();
+  const now = useNow(30_000);
   const [width, setWidth] = useState(0);
   const onLayout = (e: LayoutChangeEvent) => setWidth(Math.round(e.nativeEvent.layout.width));
+  const map = useRef<MapViewHandle>(null);
+  const [person, setPerson] = useState<string | null>(null);
+  const [problemsOnly, setProblemsOnly] = useState(false);
 
-  const router = devices.find((d) => gatewayIp && d.ip === gatewayIp);
-  const agentPc = devices.find((d) => d.is_agent && d !== router);
-  const others = devices.filter((d) => d !== router && d !== agentPc);
+  const layout = useMemo(() => layoutMap(devices, members, gatewayIp), [devices, members, gatewayIp]);
+  const byId = new Map(devices.map((d) => [d.id, d]));
+  const clusterOf = new Map(layout.nodes.map((n) => [n.id, n.cluster]));
+  const problem = new Set(devices.filter((d) => problemsOf(d).length > 0).map((d) => d.id));
 
-  const H = Math.max(MIN_HEIGHT, Math.round(width * 1.05));
-  const cx = width / 2;
-  const cy = H * 0.55;
-  const R = Math.min(width * 0.38, H * 0.36);
-  const internetY = 36;
-
-  // The ring holds as many nodes as fit 54 dp apart along its 290 degree arc (about 12 at phone
-  // width), one of them the agent's PC. Past that, the most useful devices stay and the rest fold
-  // into a "+N more" node that opens the list: the selected one, then new and online, online, new,
-  // offline.
-  const fits = Math.max(6, Math.floor((R * 290 * Math.PI) / 180 / MIN_GAP)) - 1;
-  const rank = (d: Device) =>
-    d.id === selectedId ? 0 : d.needs_review && d.online ? 1 : d.online ? 2 : d.needs_review ? 3 : 4;
-  const ringDevices =
-    others.length <= fits ? others : [...others].sort((a, b) => rank(a) - rank(b)).slice(0, fits - 1);
-  const hidden = others.length - ringDevices.length;
-
-  const ringColor = (d: Device) =>
-    d.needs_review ? colors.orange : stale ? colors.unlitRing : d.online ? colors.green : colors.unlitRing;
-
-  // Slots from 35 to 325 degrees clockwise from the top, so the internet link stays clear; the
-  // agent's PC takes the bottom slot.
-  const slots = ringDevices.length + 1 + (hidden ? 1 : 0);
-  const pcSlot = Math.floor(slots / 2);
-  const at = (i: number) => {
-    const deg = 35 + (290 * (i + 0.5)) / slots;
-    const rad = (deg * Math.PI) / 180;
-    return { x: cx + R * Math.sin(rad), y: cy - R * Math.cos(rad) };
+  const line = (l: LinkLook) => ({ color: toneColor(colors, l.tone), width: l.measured ? 2.5 : 1, dashed: l.broken });
+  const faded = (d: Device) =>
+    !matches(d, filter) ||
+    !searchMatches(d, query) ||
+    (!!person && clusterOf.get(d.id) !== person) ||
+    (problemsOnly && !problem.has(d.id));
+  const opacity = (d: Device) => (faded(d) ? FADED : !stale && !d.online ? OFFLINE : 1);
+  const ring = (d: Device) =>
+    stale ? colors.unlitRing : d.needs_review ? colors.orange : d.online ? colors.green : colors.unlitRing;
+  const describe = (d: Device, name = d.display_name) => {
+    const link = deviceLink(d, now, stale);
+    const status = [
+      ...problemsOf(d).map((p) => PROBLEMS[p].word),
+      presenceWord(d, stale),
+      link.measured ? `ping ${link.text}` : null,
+    ].filter(Boolean);
+    return `${name}, ${ownerName(d) ?? 'Not sure yet'}, ${status.join(', ')}`;
   };
-  // Full names need about 80 dp between nodes (around 7 devices at phone width). Closer than that,
-  // only the selected device is named and new ones say just "New" (the lists name everything), so
-  // labels never pile onto other nodes.
-  const nameAll = (R * 290 * Math.PI) / 180 / slots >= 80;
-  const nodes: Node[] = [];
-  let slot = 0;
-  const next = () => {
-    if (slot === pcSlot) slot += 1;
-    return at(slot++);
-  };
-  for (const d of ringDevices) {
-    nodes.push({
-      key: d.id,
-      ...next(),
-      // Crowded map: the selected device keeps its name; a new one is marked with the word New.
-      label: nameAll || d.id === selectedId ? d.display_name : d.needs_review ? 'New' : '',
+
+  const nodes: Record<string, NodeLook> = {};
+  for (const n of layout.nodes) {
+    const d = byId.get(n.id);
+    if (!d) continue;
+    const first = problemsOf(d)[0];
+    nodes[n.id] = {
+      id: d.id,
+      name: d.display_name,
       type: d.device_type,
-      ring: ringColor(d),
-      badge: d.needs_review ? 'New' : undefined,
-      device: d,
-      dim: !matches(d, filter) || !searchMatches(d, query),
-    });
+      ring: ring(d),
+      opacity: opacity(d),
+      badge: first ? { icon: PROBLEMS[first].icon, color: toneColor(colors, PROBLEMS[first].tone), word: PROBLEMS[first].word } : null,
+      link: line(deviceLink(d, now, stale)),
+      a11y: describe(d),
+      selected: d.id === selectedId,
+    };
   }
-  if (hidden) {
-    nodes.push({ key: 'more', ...next(), label: `+${hidden} more`, type: 'unknown', ring: colors.unlitRing, dim: false });
+
+  const clusters: Record<string, ClusterLook> = {};
+  for (const c of layout.clusters) {
+    const n = c.ids.length;
+    const count = `${n} ${n === 1 ? 'device' : 'devices'}`;
+    clusters[c.key] = {
+      title: `${c.name} · ${n}`,
+      me: c.key === meId,
+      selected: c.key === person,
+      opacity: problemsOnly || (person && person !== c.key) ? FADED : 1,
+      a11y: `${c.name}, ${count}. ${c.key === person ? 'Showing only theirs; tap to show everyone' : 'Tap to show only theirs'}`,
+    };
   }
-  // The agent's PC is a scanned device when its hostname matches; otherwise draw it anyway,
-  // since the router link's latency is measured from it.
-  const pc: Node = {
-    key: agentPc?.id ?? 'pc',
-    ...at(pcSlot),
-    label: 'Agent PC',
-    type: agentPc?.device_type ?? 'computer',
+
+  const routerDev = layout.router.id ? byId.get(layout.router.id) : undefined;
+  const pcDev = layout.pc.id ? byId.get(layout.pc.id) : undefined;
+  const gw = gatewayLink(summary, stale);
+  const net = internetLink(summary, stale);
+  const routerDown = gw.broken;
+  const centreOpacity = (d: Device | undefined) => (d ? (faded(d) ? FADED : 1) : problemsOnly || person ? FADED : 1);
+  const router: CentreLook = {
+    ring: routerDown ? colors.red : stale ? colors.unlitRing : colors.green,
+    opacity: centreOpacity(routerDev),
+    a11y: routerDev ? describe(routerDev, `Router, ${routerDev.display_name}`) : undefined,
+    selected: !!routerDev && routerDev.id === selectedId,
+  };
+  const internet: CentreLook = {
+    ring: net.broken ? colors.red : colors.unlitRing,
+    opacity: problemsOnly || person ? FADED : 1,
+    link: { ...line(net), text: net.text, textColor: net.broken ? colors.red : colors.text },
+  };
+  const pc: CentreLook = {
     ring: stale ? colors.unlitRing : colors.green,
-    device: agentPc,
-    dim: false,
+    opacity: centreOpacity(pcDev),
+    link: { ...line(gw), text: gw.text, textColor: gw.broken ? colors.red : colors.text },
+    a11y: pcDev ? describe(pcDev, `Agent PC, ${pcDev.display_name}`) : undefined,
+    selected: !!pcDev && pcDev.id === selectedId,
   };
 
-  const routerDown = !stale && summary?.gateway != null && !summary.gateway.ok;
-  const providerDown = !stale && !routerDown && (!!summary?.open_outage_since || (summary?.internet != null && !summary.internet.ok));
-  const sel = selectedId;
+  const problemPoints: Point[] = [
+    ...layout.nodes.filter((n) => problem.has(n.id)),
+    ...(layout.router.id && problem.has(layout.router.id) ? [layout.router] : []),
+    ...(layout.pc.id && problem.has(layout.pc.id) ? [layout.pc] : []),
+  ];
+  const toggleProblems = () => {
+    haptics.tick();
+    const on = !problemsOnly;
+    setProblemsOnly(on);
+    setPerson(null);
+    const box = on ? boundsOf(problemPoints, 60) : null;
+    if (box) map.current?.focus(box);
+    else map.current?.fit();
+  };
 
   const online = devices.filter((d) => d.online).length;
-  const fresh = devices.filter((d) => d.needs_review).length;
   const summaryLabel =
-    // Stale: online counts are hidden (they'd be old), so it counts devices instead.
     (stale
-      ? `Network map. Router, ${devices.length} ${devices.length === 1 ? 'device' : 'devices'}, agent offline`
-      : `Network map. Router, ${online} ${online === 1 ? 'device' : 'devices'} online`) +
-    (fresh ? `, ${fresh} new` : '') +
-    (providerDown ? ', internet down' : summary?.internet?.ok ? `, internet ${ms(summary.internet.rtt_ms)}` : '') +
+      ? `Network map, agent offline. Router and ${devices.length} ${devices.length === 1 ? 'device' : 'devices'}`
+      : `Network map. Router and ${online} ${online === 1 ? 'device' : 'devices'} online`) +
+    `, grouped by ${layout.clusters.length === 1 ? 'one owner' : `${layout.clusters.length} owners`}` +
+    (problem.size ? `, ${problem.size} with a problem` : '') +
+    (net.broken ? ', internet down' : net.measured ? `, internet ${net.text}` : '') +
     '. Every device is also in the People and Status lists.';
-
-  const internetLabel = providerDown ? 'no reply' : summary?.internet?.ok ? ms(summary.internet.rtt_ms) : '—';
-  const pcLabel = routerDown ? 'no reply' : summary?.gateway?.ok ? ms(summary.gateway.rtt_ms) : '—';
 
   return (
     <Card style={styles.card}>
+      <View style={styles.toolbar}>
+        <ToolButton icon="search" label="Fit" onPress={() => map.current?.fit()} />
+        <ToolButton
+          icon="warning"
+          label={problem.size ? `Show problems (${problem.size})` : 'No problems'}
+          on={problemsOnly}
+          disabled={!problem.size && !problemsOnly}
+          onPress={toggleProblems}
+        />
+      </View>
       <View onLayout={onLayout}>
         {width ? (
-          <Svg width={width} height={H} {...described(summaryLabel)}>
-            {/* Links first, so nodes sit on top. */}
-            <Link x1={cx} y1={cy} x2={cx} y2={internetY} broken={providerDown} label={internetLabel} />
-            <Link x1={cx} y1={cy} x2={pc.x} y2={pc.y} broken={routerDown} label={pcLabel} />
-            {nodes.map((n) => (
-              <Line
-                key={`l-${n.key}`}
-                x1={cx}
-                y1={cy}
-                x2={n.x}
-                y2={n.y}
-                stroke={n.device && n.device.id === sel ? colors.tint : colors.separator}
-                strokeWidth={n.device && n.device.id === sel ? 2.5 : 1.5}
-                opacity={n.dim || (sel && n.device?.id !== sel) ? 0.35 : 1}
-              />
-            ))}
-
-            <MapNode n={{ key: 'internet', x: cx, y: internetY, label: 'Internet', type: 'internet', ring: providerDown ? colors.red : colors.unlitRing, dim: !!sel }} side />
-            <MapNode
-              n={{
-                key: 'router',
-                x: cx,
-                y: cy,
-                label: '', // its size and icon name it; the map's screen-reader summary says Router
-                type: 'router',
-                ring: routerDown ? colors.red : stale ? colors.unlitRing : colors.green,
-                device: router,
-                dim: !!sel && router?.id !== sel,
-              }}
-              big
-              selected={!!router && router.id === sel}
-              onPress={router ? () => onSelect(router.id) : undefined}
-            />
-            <MapNode
-              n={{ ...pc, dim: !!sel && agentPc?.id !== sel }}
-              selected={!!agentPc && agentPc.id === sel}
-              onPress={agentPc ? () => onSelect(agentPc.id) : undefined}
-            />
-            {nodes.map((n) => (
-              <MapNode
-                key={n.key}
-                n={{ ...n, dim: n.dim || (!!sel && n.device?.id !== sel) }}
-                selected={!!n.device && n.device.id === sel}
-                onPress={n.device ? () => onSelect(n.device!.id) : n.key === 'more' ? onMore : undefined}
-                small={!nameAll}
-              />
-            ))}
-          </Svg>
+          <MapView
+            ref={map}
+            layout={layout}
+            width={width}
+            nodes={nodes}
+            clusters={clusters}
+            router={router}
+            internet={internet}
+            pc={pc}
+            onNode={onSelect}
+            onCluster={(key) => {
+              haptics.tick();
+              setProblemsOnly(false);
+              setPerson((p) => (p === key ? null : key));
+            }}
+          />
         ) : (
           <View style={styles.placeholder} />
         )}
       </View>
-      <Text role="footnote" color="text2">
-        {nameAll ? '' : hidden ? `Tap a device to see its name, or +${hidden} more for the full list. ` : 'Tap a device to see its name. '}
-        Shows which devices share this network, not how they’re wired: KinLAN can’t tell Wi-Fi from cable or see extenders.
+      <MapLegend stale={stale} />
+      <Text role="footnote" color="text2" accessibilityLabel={summaryLabel}>
+        Pinch or double-tap to zoom. Tap a person to see only their devices; dotted lines show whose
+        devices are whose. It shows who shares this network, not how it’s wired: KinLAN can’t tell
+        Wi-Fi from cable or see extenders.
       </Text>
     </Card>
   );
 }
 
-function Link({ x1, y1, x2, y2, broken, label }: { x1: number; y1: number; x2: number; y2: number; broken: boolean; label: string }) {
-  const { colors } = useTheme();
-  const mx = (x1 + x2) / 2;
-  const my = (y1 + y2) / 2;
-  return (
-    <>
-      <Line x1={x1} y1={y1} x2={x2} y2={y2} stroke={broken ? colors.red : colors.text2} strokeWidth={2} strokeDasharray={broken ? '6 6' : undefined} />
-      <SvgText x={mx + 8} y={my + 4} fill={broken ? colors.red : colors.text} fontSize={11} fontWeight="700" fontFamily={FONT_FAMILY}>
-        {label}
-      </SvgText>
-    </>
-  );
-}
-
-/** `side` puts the label beside the node, off the vertical links of the internet and router. */
-function MapNode({
-  n,
-  big,
-  side,
-  small,
-  selected,
+function ToolButton({
+  icon,
+  label,
   onPress,
+  on,
+  disabled,
 }: {
-  n: Node;
-  big?: boolean;
-  side?: boolean;
-  /** Crowded ring: smaller nodes so a node and its label fit between neighbours. */
-  small?: boolean;
-  selected?: boolean;
-  onPress?: () => void;
+  icon: IconName;
+  label: string;
+  onPress: () => void;
+  on?: boolean;
+  disabled?: boolean;
 }) {
+  const styles = useStyles();
   const { colors } = useTheme();
-  const r = big ? NODE + 6 : small ? NODE - 4 : NODE;
-  const icon = big ? 26 : small ? 16 : 20;
-  const label = n.label.length > 14 ? `${n.label.slice(0, 13)}…` : n.label;
-  const hit = Math.max(r, touch.min / 2);
   return (
-    <G opacity={n.dim ? 0.35 : 1} onPress={onPress}>
-      {/* An all-but-invisible disc, so the tap area reaches 44/48 even on small nodes. */}
-      {onPress ? <Circle cx={n.x} cy={n.y} r={hit} fill={colors.secondaryGroupedBackground} fillOpacity={0.01} /> : null}
-      {selected ? <Circle cx={n.x} cy={n.y} r={r + 6} fill="none" stroke={colors.tint} strokeWidth={3} /> : null}
-      {/* Opaque, so the links under a node don't show through it. */}
-      <Circle cx={n.x} cy={n.y} r={r} fill={colors.tertiaryGroupedBackground} stroke={n.ring} strokeWidth={2.5} />
-      <G transform={`translate(${n.x - icon / 2} ${n.y - icon / 2}) scale(${icon / 24})`}>
-        <IconGlyph name={DEVICE_ICONS[n.type]} color={colors.text} weight={1.75} />
-      </G>
-      {n.badge ? (
-        <>
-          <Circle cx={n.x + r * 0.75} cy={n.y - r * 0.75} r={6} fill={colors.orange} stroke={colors.secondaryGroupedBackground} strokeWidth={2} />
-        </>
-      ) : null}
-      {n.label ? (
-        <SvgText
-          x={side ? n.x - r - 8 : n.x}
-          y={side ? n.y + 4 : n.y + r + 12}
-          fill={n.badge ? colors.orange : colors.text2}
-          fontSize={11}
-          fontWeight="600"
-          fontFamily={FONT_FAMILY}
-          textAnchor={side ? 'end' : 'middle'}>
-          {n.badge && label !== 'New' ? `${label} · New` : label}
-        </SvgText>
-      ) : null}
-    </G>
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      hitSlop={{ top: (touch.min - 34) / 2, bottom: (touch.min - 34) / 2 }}
+      accessibilityRole={on === undefined ? 'button' : 'switch'}
+      accessibilityLabel={label}
+      accessibilityState={on === undefined ? { disabled } : { checked: on, disabled }}
+      style={({ pressed }) => [styles.tool, on && styles.toolOn, pressed && styles.pressed, disabled && styles.disabled]}>
+      <Icon name={icon} size={16} color={on ? colors.systemBackground : colors.text} weight={2.25} />
+      <Text role="subheadline" strong={on} color={on ? 'systemBackground' : 'text'}>
+        {label}
+      </Text>
+    </Pressable>
   );
 }
 
-const useStyles = makeStyles(() => ({
+const useStyles = makeStyles(({ colors }) => ({
   card: { paddingHorizontal: space.s3, gap: space.s3 },
-  placeholder: { height: MIN_HEIGHT },
+  placeholder: { height: touch.min * 6 },
+  toolbar: { flexDirection: 'row', flexWrap: 'wrap', gap: space.s2 },
+  tool: {
+    minHeight: 34,
+    paddingHorizontal: space.s3,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.s1 + 2,
+    borderRadius: radius.pill,
+    backgroundColor: colors.raised,
+  },
+  toolOn: { backgroundColor: colors.label },
+  pressed: { opacity: 0.7 },
+  disabled: { opacity: 0.5 },
 }));

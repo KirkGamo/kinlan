@@ -24,6 +24,7 @@ from app.device_schemas import (
     DevicePatch,
     DeviceReview,
     DeviceReviewOut,
+    LastPing,
     PingTestList,
     PingTestOut,
     PortFindingOut,
@@ -66,6 +67,27 @@ def _risky_counts(db: DB, device_ids: list[uuid.UUID]) -> dict[uuid.UUID, int]:
         .group_by(PortFinding.device_id)
     ).all()
     return dict(rows)
+
+
+def _last_pings(db: DB, device_ids: list[uuid.UUID]) -> dict[uuid.UUID, LastPing]:
+    """Each device's newest ping test, in one query."""
+    if not device_ids:
+        return {}
+    newest = (
+        select(PingTest.device_id, func.max(PingTest.ts).label("ts"))
+        .where(PingTest.device_id.in_(device_ids))
+        .group_by(PingTest.device_id)
+        .subquery()
+    )
+    rows = db.scalars(
+        select(PingTest).join(
+            newest, (PingTest.device_id == newest.c.device_id) & (PingTest.ts == newest.c.ts)
+        )
+    )
+    return {
+        t.device_id: LastPing(ts=t.ts, received=t.received, loss_pct=t.loss_pct, avg_ms=t.avg_ms)
+        for t in rows
+    }
 
 
 def _short(name: str | None) -> str | None:
@@ -154,9 +176,13 @@ def list_devices(
     risky = _risky_counts(db, [d.id for d, _ in rows])
     agents = _agent_names(db, site.id)
     names = _reporters(db, [d for d, _ in rows])
+    pings = _last_pings(db, [d.id for d, _ in rows])
     return DeviceList(
         items=[
-            DeviceOut(**_out(d, u, risky.get(d.id, 0), agents, names.get(d.reported_by)))
+            DeviceOut(
+                **_out(d, u, risky.get(d.id, 0), agents, names.get(d.reported_by)),
+                last_ping=pings.get(d.id),
+            )
             for d, u in rows
         ]
     )
@@ -193,6 +219,7 @@ def _detail(db: DB, d: Device) -> DeviceDetail:
             for p in ports
         ],
         last_ping_test=PingTestOut.model_validate(last, from_attributes=True) if last else None,
+        last_ping=LastPing.model_validate(last, from_attributes=True) if last else None,
     )
 
 

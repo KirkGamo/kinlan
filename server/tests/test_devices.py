@@ -98,6 +98,32 @@ def test_detail_has_risky_ports_and_the_last_ping_test(client, ana, agent, home)
     assert devices(client, ana, home["id"])[1]["open_risky_ports"] == 1
 
 
+def test_list_carries_each_devices_newest_ping_test(client, ana, agent, home):
+    ids = seeded(client, agent)
+    now = datetime.now(UTC)
+    with get_session_factory()() as db:
+        for minutes, avg, received in [(30, 5.0, 10), (3, 12.5, 8)]:
+            db.add(
+                PingTest(
+                    device_id=ids[ROUTER[0]],
+                    ts=now - timedelta(minutes=minutes),
+                    sent=10,
+                    received=received,
+                    loss_pct=100 - received * 10,
+                    min_ms=1,
+                    avg_ms=avg,
+                    max_ms=20,
+                    jitter_ms=1,
+                )
+            )
+        db.commit()
+    items = {d["mac"]: d for d in devices(client, ana, home["id"])}
+    last = items[ROUTER[0]]["last_ping"]
+    assert last["avg_ms"] == 12.5 and last["received"] == 8 and last["loss_pct"] == 20
+    assert datetime.fromisoformat(last["ts"]) > now - timedelta(minutes=4)
+    assert items[PC[0]]["last_ping"] is None
+
+
 # ---------------------------------------------------------------- edits
 
 

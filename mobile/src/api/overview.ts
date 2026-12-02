@@ -65,7 +65,10 @@ export type Device = {
   blocked_at: string | null;
   /** blocking: waiting for two scans without it; confirmed: not seen since; seen_again: back. */
   block_state: BlockState;
+  /** The newest ping test, in short (servers before Dec 2026 leave it out). */
+  last_ping?: LastPing | null;
 };
+export type LastPing = { ts: string; received: number; loss_pct: number; avg_ms: number | null };
 export type BlockState = 'none' | 'blocking' | 'confirmed' | 'seen_again';
 export type Member = { user_id: string; display_name: string; email: string; role: Role };
 type List<T> = { items: T[]; next_cursor: string | null };
