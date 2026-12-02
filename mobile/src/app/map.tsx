@@ -194,6 +194,7 @@ function FullMap({ circle, site, canManage, bottomInset }: { circle: Circle; sit
   // Focus on a person: zoom to their cluster and dim the rest; again (or All) shows everyone.
   const focusPerson = (key: string | null) => {
     haptics.tick();
+    map.current?.nudge();
     setPerson(key);
     const c = key ? layout.clusters.find((x) => x.key === key) : undefined;
     if (c) map.current?.focus(c.box);
@@ -283,6 +284,10 @@ function FullMap({ circle, site, canManage, bottomInset }: { circle: Circle; sit
         width={area.width}
         height={area.height}
         initial={handoff?.view}
+        // The one decorative motion (DESIGN.md): never under Reduce Motion, nor while the agent
+        // is offline (stale data stays still and grey); held while a peek is open.
+        drift={!reduce && !stale}
+        still={!!peekId}
         {...looks}
         onNode={(id) => {
           haptics.tick();
@@ -310,10 +315,27 @@ function FullMap({ circle, site, canManage, bottomInset }: { circle: Circle; sit
       <View>
           <View style={[styles.controls, wide && styles.controlsWide, { paddingLeft: insets.left + space.s3, paddingRight: insets.right + space.s3 }]}>
             <View style={wide ? styles.half : undefined}>
-              <SearchField value={query} onChangeText={setQuery} label="Search the map" placeholder="Name, maker, IP or owner" />
+              <SearchField
+                value={query}
+                onChangeText={(q) => {
+                  map.current?.nudge();
+                  setQuery(q);
+                }}
+                label="Search the map"
+                placeholder="Name, maker, IP or owner"
+              />
             </View>
             <View style={wide ? styles.half : undefined}>
-              <Chips label="Filter the map" variant="filter" options={MAP_FILTERS} value={filter} onChange={setFilter} />
+              <Chips
+                label="Filter the map"
+                variant="filter"
+                options={MAP_FILTERS}
+                value={filter}
+                onChange={(f) => {
+                  map.current?.nudge();
+                  setFilter(f);
+                }}
+              />
             </View>
           </View>
           {layout.clusters.length > 1 ? (
