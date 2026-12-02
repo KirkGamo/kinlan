@@ -1,20 +1,29 @@
 import { Fragment, useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
-import { Pressable, View } from 'react-native';
+import { Pressable, View, type HostInstance } from 'react-native';
+
+import { moveFocus } from './a11y';
 import {
   GestureDetector,
+  useExclusiveGestures,
   usePanGesture,
   usePinchGesture,
   useSimultaneousGestures,
   useTapGesture,
 } from 'react-native-gesture-handler';
 import Animated, {
+  cancelAnimation,
+  Easing,
+  useAnimatedProps,
   useAnimatedReaction,
   useAnimatedStyle,
+  useFrameCallback,
   useReducedMotion,
   useSharedValue,
+  withRepeat,
   withTiming,
+  type SharedValue,
 } from 'react-native-reanimated';
-import Svg, { Circle, G, Line, Text as SvgText, TSpan } from 'react-native-svg';
+import Svg, { Circle, Ellipse, G, Line, Text as SvgText, TSpan } from 'react-native-svg';
 import { scheduleOnRN } from 'react-native-worklets';
 
 import type { DeviceType } from '@/api/overview';
@@ -23,12 +32,47 @@ import { initials } from '@/features/account/avatar';
 import { FONT_FAMILY, makeStyles, motion, touch, useTheme } from '@/theme';
 
 import { DEVICE_ICONS } from '../icons';
+import type { ViewPoint } from './handoff';
 import { GEO, type Box, type MapLayout, type PlacedCluster } from './layout';
 
 /** Zoom range over the fitted map. */
 export const MAX_ZOOM = 3;
-/** How long a node waits for a second tap (a double-tap zooms instead of opening it). */
+/** How long a node waits for a second tap in the card (a double-tap zooms instead of opening it). */
 const TAP_WAIT = 260;
+/** Full screen fits a small map larger than 1:1, up to this. */
+const MAX_FIT = 1.5;
+/** One dash and gap of the "measuring" line, and how long it takes to move along by one. */
+const MEASURE_DASH = 12;
+const MEASURE_MS = 700;
+
+/** The drift starts again this long after the last touch. */
+const RESUME_MS = 3_000;
+
+const AnimatedLine = Animated.createAnimatedComponent(Line);
+
+/**
+ * One node's float: a vertical bob of 2 to 3 px on screen, a 3 to 5 s period and its own phase,
+ * all from its id, so a node keeps the same rhythm across renders.
+ */
+type Float = { amp: number; period: number; phase: number };
+function floatOf(id: string): Float {
+  let h = 2166136261;
+  for (let i = 0; i < id.length; i++) {
+    h ^= id.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  const part = (shift: number) => ((h >>> shift) & 0xff) / 255;
+  return { amp: 2 + part(0), period: 3 + 2 * part(8), phase: 2 * Math.PI * part(16) };
+}
+
+/** What a drifting node and its link share: the clock and the zoom, read on the UI thread. */
+type Drift = { clock: SharedValue<number>; z: SharedValue<number>; k0: number };
+
+/** A node's offset now, in map units (the world is scaled, so divide by it for px on screen). */
+function bob(f: Float, d: Drift): number {
+  'worklet';
+  return (f.amp / (d.k0 * d.z.get())) * Math.sin((d.clock.get() * 2 * Math.PI) / f.period + f.phase);
+}
 
 export type LinkStyle = { color: string; width: number; dashed: boolean };
 export type NodeLook = {
@@ -42,6 +86,10 @@ export type NodeLook = {
   /** "{name}, {owner}, {status}" for screen readers. */
   a11y: string;
   selected: boolean;
+  /** A ping test is running: the link is drawn as a moving dashed line. */
+  measuring?: boolean;
+  /** Said beside the link ("measuring…", "12 ms"). */
+  linkText?: string;
 };
 export type ClusterLook = { title: string; me: boolean; selected: boolean; opacity: number; a11y: string };
 export type CentreLook = {
@@ -52,7 +100,18 @@ export type CentreLook = {
   a11y?: string;
   selected?: boolean;
 };
-export type MapViewHandle = { fit: () => void; focus: (box: Box) => void };
+export type MapViewHandle = {
+  fit: () => void;
+  focus: (box: Box) => void;
+  /** Back to the fitted map at once (no animation). */
+  reset: () => void;
+  /** Where the view is now, to carry into another view of the same map. */
+  view: () => ViewPoint;
+  /** Moves the screen reader's focus to a node's button. */
+  focusNode: (id: string) => void;
+  /** Something changed on purpose (a focus, a filter): the drift stops, then resumes 3 s later. */
+  nudge: () => void;
+};
 
 /** A fitted axis: centred when it's smaller than the view, otherwise kept covering it. */
 function clampAxis(t: number, size: number, view: number): number {
@@ -62,50 +121,79 @@ function clampAxis(t: number, size: number, view: number): number {
 }
 
 /**
- * The map's drawing and gestures. The whole map is scaled to fit the width (zoom 1); pinch zooms
- * to 3x around the fingers, one finger pans once zoomed in (at 1x a finger scrolls the page, and
- * two fingers move the map as part of the pinch), and a double-tap zooms onto the nearest cluster,
- * or back out. Under Reduce Motion, Fit and double-tap jump instead of animating.
+ * The map's drawing and gestures, in a card (`height` left out) or full screen (`height` given).
  *
- * Nodes are drawn in SVG; a transparent button sits over each one, so every device is its own
- * screen-reader button with a touch area of at least 48 dp where neighbours allow.
+ * In the card the whole map is scaled to fit the width (zoom 1); pinch zooms to 3x around the
+ * fingers, one finger pans once zoomed in (at 1x a finger scrolls the page, and two fingers move
+ * the map as part of the pinch), and a double-tap zooms onto the nearest cluster, or back out. A
+ * node's tap waits briefly so a double-tap on it zooms instead.
+ *
+ * Full screen fits both sides, one finger pans at every zoom (nothing scrolls behind it), a tap
+ * on a node opens it at once, and a double-tap zooms only on empty space. Under Reduce Motion,
+ * Fit and double-tap jump instead of animating.
+ *
+ * A single tap on empty space calls `onEmptyTap` (the card opens full screen; full screen closes
+ * the peek).
+ *
+ * `drift` (full screen only, never under Reduce Motion or while the agent is offline) makes each
+ * device float: it bobs a few px over a soft shadow, and its link follows. It runs on the UI
+ * thread (one frame clock, shared values, no React state per frame), stops the moment a finger
+ * lands or while `still` (a peek is open), and resumes 3 s after the last touch. Nodes are drawn in SVG; a transparent button sits over each one, so every device is
+ * its own screen-reader button with a touch area of at least 48 dp where neighbours allow.
  */
 export function MapView({
   ref,
   layout,
   width,
+  height,
   nodes,
   clusters,
   router,
   internet,
   pc,
+  initial,
+  drift = false,
+  still = false,
   onNode,
   onCluster,
+  onEmptyTap,
 }: {
   ref?: Ref<MapViewHandle>;
   layout: MapLayout;
-  /** The view's width; its height follows the fitted map. */
+  /** The view's width. */
   width: number;
+  /** Full screen: the view's height. In the card it follows the fitted map. */
+  height?: number;
   nodes: Record<string, NodeLook>;
   clusters: Record<string, ClusterLook>;
   router: CentreLook;
   internet: CentreLook;
   pc: CentreLook;
+  /** Where to start (read once): the view another map of the same site was showing. */
+  initial?: ViewPoint | null;
+  /** Let the nodes float (full screen only). */
+  drift?: boolean;
+  /** Hold the drift (a peek is open). */
+  still?: boolean;
   onNode: (id: string) => void;
   onCluster: (key: string) => void;
+  onEmptyTap?: () => void;
 }) {
   const styles = useStyles();
-  const { colors } = useTheme();
+  const { colors, dark } = useTheme();
   const reduce = useReducedMotion();
+  const full = height != null;
+  // A shadow is black in both appearances (DESIGN.md "Materials and depth").
+  const shadow = dark ? colors.systemBackground : colors.label;
   const W = layout.width;
   const H = layout.height;
-  const k0 = Math.min(1, width / W);
+  const k0 = full ? Math.min(MAX_FIT, width / W, height / H) : Math.min(1, width / W);
   const vw = width;
-  const vh = Math.ceil(H * k0);
+  const vh = full ? height : Math.ceil(H * k0);
 
   const z = useSharedValue(1);
   const tx = useSharedValue(clampAxis(0, W * k0, vw));
-  const ty = useSharedValue(0);
+  const ty = useSharedValue(clampAxis(0, H * k0, vh));
   // Where a gesture started.
   const sz = useSharedValue(1);
   const sx = useSharedValue(0);
@@ -123,24 +211,34 @@ export function MapView({
     },
   );
 
-  // A new size (a device joined, the phone turned): back to the fitted map.
+  const place = (nz: number, cx: number, cy: number) => {
+    'worklet';
+    const k = k0 * nz;
+    z.set(nz);
+    tx.set(clampAxis(vw / 2 - k * cx, k * W, vw));
+    ty.set(clampAxis(vh / 2 - k * cy, k * H, vh));
+  };
+
+  // The first layout starts where `initial` says; a new size after that (a device joined, the
+  // phone turned) goes back to the fitted map.
+  const start = useRef(initial ?? null);
   useEffect(() => {
-    z.set(1);
-    tx.set(clampAxis(0, W * k0, vw));
-    ty.set(0);
-  }, [W, H, k0, vw, z, tx, ty]);
+    const v = start.current;
+    start.current = null;
+    if (v) place(Math.min(MAX_ZOOM, Math.max(1, v.zoom)), v.cx, v.cy);
+    else place(1, W / 2, H / 2);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `place` reads these same values
+  }, [W, H, k0, vw, vh]);
 
   const go = (nz: number, cx: number, cy: number) => {
     'worklet';
+    if (reduce) {
+      place(nz, cx, cy);
+      return;
+    }
     const k = k0 * nz;
     const x = clampAxis(vw / 2 - k * cx, k * W, vw);
     const y = clampAxis(vh / 2 - k * cy, k * H, vh);
-    if (reduce) {
-      z.set(nz);
-      tx.set(x);
-      ty.set(y);
-      return;
-    }
     const cfg = { duration: motion.screen, easing: motion.easing.standard };
     z.set(withTiming(nz, cfg));
     tx.set(withTiming(x, cfg));
@@ -151,9 +249,86 @@ export function MapView({
     const fit = Math.min(vw / ((b.x1 - b.x0) * k0), vh / ((b.y1 - b.y0) * k0));
     go(Math.min(MAX_ZOOM, Math.max(1, fit)), (b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2);
   };
-  useImperativeHandle(ref, () => ({ fit: () => go(1, W / 2, H / 2), focus }));
 
-  // A node's tap waits briefly, so a double-tap on it zooms rather than opening its sheet.
+  // The drift's clock: it only moves while nothing holds it, so a held node stays where it is.
+  const clock = useSharedValue(0);
+  const held = useSharedValue(false);
+  const touching = useSharedValue(0);
+  const frame = useFrameCallback((f) => {
+    'worklet';
+    if (held.get()) return;
+    clock.set(clock.get() + (f.timeSincePreviousFrame ?? 0) / 1000);
+  }, false);
+  useEffect(() => {
+    frame.setActive(drift);
+    return () => frame.setActive(false);
+  }, [drift, frame]);
+  const resume = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const keepStill = useRef(still);
+  const stopResume = () => {
+    if (resume.current) clearTimeout(resume.current);
+    resume.current = null;
+  };
+  const holdDrift = () => {
+    stopResume();
+    held.set(true);
+  };
+  const releaseDrift = () => {
+    stopResume();
+    resume.current = setTimeout(() => {
+      resume.current = null;
+      if (!keepStill.current) held.set(false);
+    }, RESUME_MS);
+  };
+  useEffect(() => {
+    keepStill.current = still;
+    if (still) holdDrift();
+    else releaseDrift();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a change of `still` holds or releases
+  }, [still]);
+  useEffect(() => stopResume, []);
+  // Any finger on the map holds the drift at once; it resumes 3 s after the last one lifts.
+  const touchStart = () => {
+    'worklet';
+    touching.set(touching.get() + 1);
+    held.set(true);
+    scheduleOnRN(stopResume);
+  };
+  const touchEnd = () => {
+    'worklet';
+    const n = Math.max(0, touching.get() - 1);
+    touching.set(n);
+    if (n === 0) scheduleOnRN(releaseDrift);
+  };
+  const drifting: Drift | null = drift ? { clock, z, k0 } : null;
+
+  // The buttons over the nodes, so the screen reader's focus can come back to one.
+  const hitRefs = useRef(new Map<string, HostInstance>());
+  const hitRef = (id: string) => (v: HostInstance | null) => {
+    if (v) hitRefs.current.set(id, v);
+    else hitRefs.current.delete(id);
+  };
+
+  useImperativeHandle(ref, () => ({
+    fit: () => go(1, W / 2, H / 2),
+    focus,
+    reset: () => place(1, W / 2, H / 2),
+    view: () => {
+      const k = k0 * z.get();
+      return { zoom: z.get(), cx: (vw / 2 - tx.get()) / k, cy: (vh / 2 - ty.get()) / k };
+    },
+    focusNode: (id: string) => {
+      const v = hitRefs.current.get(id);
+      moveFocus(v);
+    },
+    nudge: () => {
+      holdDrift();
+      if (!keepStill.current) releaseDrift();
+    },
+  }));
+
+  // In the card a node's tap waits briefly, so a double-tap on it zooms rather than opening its
+  // sheet. Full screen opens it at once.
   const pending = useRef<ReturnType<typeof setTimeout> | null>(null);
   const cancelPending = () => {
     if (pending.current) clearTimeout(pending.current);
@@ -161,6 +336,10 @@ export function MapView({
   };
   const later = (fn: () => void) => {
     cancelPending();
+    if (full) {
+      fn();
+      return;
+    }
     pending.current = setTimeout(() => {
       pending.current = null;
       fn();
@@ -168,8 +347,37 @@ export function MapView({
   };
   useEffect(() => cancelPending, []);
 
+  // Everything with a button, for telling a tap on a node from a tap on empty space.
+  const hx: number[] = [];
+  const hy: number[] = [];
+  const hr: number[] = [];
+  const hit = (x: number, y: number, r: number) => {
+    hx.push(x);
+    hy.push(y);
+    hr.push(r);
+  };
+  for (const n of layout.nodes) hit(n.x, n.y, GEO.node + 4);
+  for (const c of layout.clusters) hit(c.x, c.y, GEO.avatar + 4);
+  if (layout.router.id) hit(layout.router.x, layout.router.y, GEO.router + 4);
+  if (layout.pc.id) hit(layout.pc.x, layout.pc.y, GEO.node + 4);
+  const onSomething = (x: number, y: number) => {
+    'worklet';
+    const k = k0 * z.get();
+    const wx = (x - tx.get()) / k;
+    const wy = (y - ty.get()) / k;
+    const least = touch.min / 2 / k;
+    for (let i = 0; i < hx.length; i++) {
+      const r = Math.max(hr[i], least);
+      const dx = wx - hx[i];
+      const dy = wy - hy[i];
+      if (dx * dx + dy * dy <= r * r) return true;
+    }
+    return false;
+  };
+
   const boxes = layout.clusters.map((c) => c.box);
   const pinch = usePinchGesture({
+    onBegin: touchStart,
     onActivate: (e) => {
       'worklet';
       pinching.set(true);
@@ -194,11 +402,14 @@ export function MapView({
     onFinalize: () => {
       'worklet';
       pinching.set(false);
+      touchEnd();
     },
   });
   const pan = usePanGesture({
-    enabled: zoom > 1,
+    enabled: full || zoom > 1,
     maxPointers: 1,
+    onBegin: touchStart,
+    onFinalize: touchEnd,
     onActivate: () => {
       'worklet';
       sx.set(tx.get());
@@ -214,9 +425,13 @@ export function MapView({
   });
   const doubleTap = useTapGesture({
     numberOfTaps: 2,
+    cancelsJSResponder: false,
+    onBegin: touchStart,
+    onFinalize: touchEnd,
     onActivate: (e) => {
       'worklet';
-      scheduleOnRN(cancelPending);
+      if (full && onSomething(e.x, e.y)) return; // full screen: a node's taps only open it
+      if (!full) scheduleOnRN(cancelPending);
       if (z.get() > 1.4) {
         go(1, W / 2, H / 2);
         return;
@@ -240,7 +455,18 @@ export function MapView({
       else go(2, wx, wy);
     },
   });
-  const gestures = useSimultaneousGestures(pinch, pan, doubleTap);
+  // A single tap on empty space, once it's clear it isn't the first of a double-tap.
+  const singleTap = useTapGesture({
+    numberOfTaps: 1,
+    enabled: !!onEmptyTap,
+    cancelsJSResponder: false,
+    onActivate: (e) => {
+      'worklet';
+      if (onEmptyTap && !onSomething(e.x, e.y)) scheduleOnRN(onEmptyTap);
+    },
+  });
+  const taps = useExclusiveGestures(doubleTap, singleTap);
+  const gestures = useSimultaneousGestures(pinch, pan, taps);
 
   const moved = useAnimatedStyle(() => ({
     transform: [{ translateX: tx.get() }, { translateY: ty.get() }, { scale: k0 * z.get() }],
@@ -300,20 +526,54 @@ export function MapView({
               const look = nodes[n.id];
               const c = byCluster.get(n.cluster);
               if (!look || !c) return null;
-              return (
+              const stroke = look.measuring || look.selected ? colors.tint : look.link.color;
+              const strokeWidth = look.measuring || look.selected ? 2.5 : look.link.width;
+              return look.measuring || drifting ? (
+                <LivingLink
+                  key={`l-${n.id}`}
+                  x1={c.x}
+                  y1={c.y}
+                  x2={n.x}
+                  y2={n.y}
+                  stroke={stroke}
+                  strokeWidth={strokeWidth}
+                  dashed={look.link.dashed}
+                  opacity={look.opacity}
+                  measuring={!!look.measuring}
+                  drift={drifting}
+                  float={floatOf(n.id)}
+                />
+              ) : (
                 <Line
                   key={`l-${n.id}`}
                   x1={c.x}
                   y1={c.y}
                   x2={n.x}
                   y2={n.y}
-                  stroke={look.selected ? colors.tint : look.link.color}
-                  strokeWidth={look.selected ? 2.5 : look.link.width}
+                  stroke={stroke}
+                  strokeWidth={strokeWidth}
                   strokeDasharray={look.link.dashed ? '5 4' : undefined}
                   opacity={look.opacity}
                 />
               );
             })}
+            {/* Floating nodes cast a soft shadow on the map beneath them. */}
+            {drifting
+              ? layout.nodes.map((n) => {
+                  const look = nodes[n.id];
+                  return look ? (
+                    <Ellipse
+                      key={`s-${n.id}`}
+                      cx={n.x}
+                      cy={n.y + GEO.node + 2}
+                      rx={GEO.node * 0.8}
+                      ry={2.5}
+                      fill={shadow}
+                      opacity={look.opacity * (dark ? 0.5 : 0.12)}
+                    />
+                  ) : null;
+                })
+              : null}
             {centreLink(inet, internet, 'li')}
             {centreLink(p, pc, 'lp')}
 
@@ -323,12 +583,40 @@ export function MapView({
             <CentreNode x={inet.x} y={inet.y} type="internet" look={internet} label="Internet" above fs={fs} />
             <CentreNode x={r.x} y={r.y} type="router" look={router} big fs={fs} />
             <CentreNode x={p.x} y={p.y} type="computer" look={pc} label="Agent PC" fs={fs} />
+            {drifting
+              ? null
+              : layout.nodes.map((n) => {
+                  const look = nodes[n.id];
+                  const c = byCluster.get(n.cluster);
+                  return look && c ? <DeviceNode key={n.id} x={n.x} y={n.y} look={look} pitch={c.pitch} k={k} /> : null;
+                })}
+            {/* What a link measured (or that it's measuring), beside the link's middle. */}
             {layout.nodes.map((n) => {
               const look = nodes[n.id];
               const c = byCluster.get(n.cluster);
-              return look && c ? <DeviceNode key={n.id} x={n.x} y={n.y} look={look} pitch={c.pitch} k={k} /> : null;
+              return look?.linkText && c ? (
+                <SvgText
+                  key={`m-${n.id}`}
+                  x={(c.x + n.x) / 2 + 6 / k}
+                  y={(c.y + n.y) / 2 - 4 / k}
+                  fill={colors.text}
+                  fontSize={fs}
+                  fontWeight="700"
+                  fontFamily={FONT_FAMILY}>
+                  {look.linkText}
+                </SvgText>
+              ) : null;
             })}
           </Svg>
+
+          {/* Floating: each device in its own layer, moved by a transform on the UI thread. */}
+          {drifting
+            ? layout.nodes.map((n) => {
+                const look = nodes[n.id];
+                const c = byCluster.get(n.cluster);
+                return look && c ? <FloatingNode key={`f-${n.id}`} x={n.x} y={n.y} look={look} pitch={c.pitch} k={k} drift={drifting} float={floatOf(n.id)} /> : null;
+              })
+            : null}
 
           {/* The buttons: one per device, avatar, router and PC. */}
           {layout.clusters.map((c) => {
@@ -353,6 +641,7 @@ export function MapView({
             return b.id && b.look.a11y ? (
               <Pressable
                 key={`b-${b.id}`}
+                ref={hitRef(b.id)}
                 onPress={() => later(() => onNode(b.id!))}
                 accessibilityRole="button"
                 accessibilityLabel={b.look.a11y}
@@ -369,10 +658,11 @@ export function MapView({
             return (
               <Pressable
                 key={`b-${n.id}`}
+                ref={hitRef(n.id)}
                 onPress={() => later(() => onNode(n.id))}
                 accessibilityRole="button"
                 accessibilityLabel={look.a11y}
-                accessibilityHint="Opens the device"
+                accessibilityHint={full ? 'Shows the device below the map' : 'Opens the device'}
                 accessibilityState={{ selected: look.selected }}
                 style={[styles.hit, { left: n.x - size / 2, top: n.y - size / 2, width: size, height: size, borderRadius: size / 2 }]}
               />
@@ -381,6 +671,101 @@ export function MapView({
         </Animated.View>
       </View>
     </GestureDetector>
+  );
+}
+
+/**
+ * A device's link when something moves on it. Measuring (its ping test is running): dashes in
+ * `tint` that run from the avatar towards the device (still under Reduce Motion: the dashes alone
+ * say it's measuring). Drifting: its device end follows the node's bob.
+ */
+function LivingLink({
+  x1,
+  y1,
+  x2,
+  y2,
+  stroke,
+  strokeWidth,
+  dashed,
+  opacity,
+  measuring,
+  drift,
+  float,
+}: {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  stroke: string;
+  strokeWidth: number;
+  dashed: boolean;
+  opacity: number;
+  measuring: boolean;
+  drift: Drift | null;
+  float: Float;
+}) {
+  const reduce = useReducedMotion();
+  const offset = useSharedValue(0);
+  useEffect(() => {
+    if (!measuring || reduce) return;
+    offset.set(withRepeat(withTiming(-MEASURE_DASH, { duration: MEASURE_MS, easing: Easing.linear }), -1, false));
+    return () => {
+      cancelAnimation(offset);
+      offset.set(0);
+    };
+  }, [measuring, reduce, offset]);
+  const live = useAnimatedProps(() => ({
+    strokeDashoffset: offset.get(),
+    y2: drift ? y2 + bob(float, drift) : y2,
+  }));
+  return (
+    <AnimatedLine
+      x1={x1}
+      y1={y1}
+      x2={x2}
+      y2={y2}
+      stroke={stroke}
+      strokeWidth={strokeWidth}
+      strokeDasharray={measuring ? `${MEASURE_DASH / 2} ${MEASURE_DASH / 2}` : dashed ? '5 4' : undefined}
+      opacity={opacity}
+      animatedProps={live}
+    />
+  );
+}
+
+/**
+ * A floating device node: the same drawing as `DeviceNode`, in its own small layer that bobs by a
+ * transform (UI thread), with room around it for the badge and the label.
+ */
+function FloatingNode({
+  x,
+  y,
+  look,
+  pitch,
+  k,
+  drift,
+  float,
+}: {
+  x: number;
+  y: number;
+  look: NodeLook;
+  pitch: number;
+  k: number;
+  drift: Drift;
+  float: Float;
+}) {
+  const styles = useStyles();
+  const R = GEO.node;
+  const room = Math.max(Math.floor((pitch * k - 8) / 6.5), look.selected ? 14 : 0);
+  const w = Math.max(2 * (R + 10), ((room + 2) * 7) / k);
+  const half = R + 10 + 16 / k;
+  const bobbing = useAnimatedStyle(() => ({ transform: [{ translateY: bob(float, drift) }] }));
+  return (
+    <Animated.View pointerEvents="none" style={[styles.float, { left: x - w / 2, top: y - half, width: w, height: 2 * half }, bobbing]}>
+      <Svg width={w} height={2 * half} viewBox={`${x - w / 2} ${y - half} ${w} ${2 * half}`} {...decorative}>
+        <DeviceNode x={x} y={y} look={look} pitch={pitch} k={k} />
+      </Svg>
+    </Animated.View>
   );
 }
 
@@ -507,4 +892,5 @@ const useStyles = makeStyles(() => ({
   view: { overflow: 'hidden' },
   world: { position: 'absolute', left: 0, top: 0, transformOrigin: 'left top' },
   hit: { position: 'absolute' },
+  float: { position: 'absolute' },
 }));

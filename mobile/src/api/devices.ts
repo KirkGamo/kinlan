@@ -1,8 +1,9 @@
 /** One device: detail, edits and ping tests (plan, Section 4.3, Devices and Commands). */
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect } from 'react';
 
 import { api } from './client';
-import type { Device, DeviceType, Member } from './overview';
+import type { Device, DeviceType, LastPing, Member } from './overview';
 import { keys } from './keys';
 
 export type PingTest = {
@@ -149,6 +150,59 @@ export function useCommand(commandId: string | null) {
       return s === 'done' || s === 'failed' || s === 'expired' ? false : 1_000;
     },
   });
+}
+
+/**
+ * A ping test on any device of the site, one at a time (the full-screen map's peek card): start
+ * it with the device's id, then the command is polled until it finishes. When the result is in,
+ * the device list's last ping follows it at once, so the map's link takes its colour without
+ * waiting for the next refresh; then the list, the device and its history refresh from the server.
+ */
+export function usePingDevice(siteId: string) {
+  const client = useQueryClient();
+  const start = useMutation({
+    mutationFn: (deviceId: string) =>
+      api<Command>(`/sites/${siteId}/commands`, {
+        method: 'POST',
+        body: { type: 'ping_test', params: { device_id: deviceId, count: PING_COUNT } },
+      }),
+  });
+  const command = useCommand(start.data?.id ?? null);
+  const status = command.data?.status ?? start.data?.status;
+  const finished = status === 'done' || status === 'failed' || status === 'expired';
+  const deviceId = start.variables ?? null;
+  const result = status === 'done' ? (command.data?.result as Partial<PingTest> | null) : null;
+  const finishedAt = command.data?.finished_at ?? null;
+  useEffect(() => {
+    if (!deviceId || !finished) return;
+    if (result && result.received != null) {
+      const last: LastPing = {
+        ts: result.ts ?? finishedAt ?? new Date().toISOString(),
+        received: result.received,
+        loss_pct: result.loss_pct ?? 0,
+        avg_ms: result.avg_ms ?? null,
+      };
+      client.setQueryData<Device[]>(keys.devices(siteId), (list) =>
+        list?.map((d) => (d.id === deviceId ? { ...d, last_ping: last } : d)),
+      );
+    }
+    void client.invalidateQueries({ queryKey: keys.devices(siteId) });
+    void client.invalidateQueries({ queryKey: keys.device(deviceId) });
+    void client.invalidateQueries({ queryKey: keys.pingTests(deviceId) });
+  }, [client, siteId, deviceId, finished, result, finishedAt]);
+  return {
+    run: (id: string) => start.mutate(id),
+    /** The device the last ping was for. */
+    deviceId,
+    running: start.isPending || (start.isSuccess && !finished),
+    status,
+    result,
+    error: start.isError
+      ? start.error.message
+      : finished && status !== 'done'
+        ? 'The ping test didn’t finish. Try again in a moment.'
+        : null,
+  };
 }
 
 /** What the agent's port check returns (agent portcheck.py, PortCheck.to_dict). */

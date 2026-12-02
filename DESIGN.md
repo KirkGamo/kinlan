@@ -181,7 +181,7 @@ The light strip is a fixed five-column instrument whatever the width. The web bu
 Depth comes from tone and material, not borders or shadows; the few exceptions are listed here.
 - **Material (blur):** only on the tab bar, nav bars and sheet heads (`BlurBar`). Web uses a real `backdrop-filter` blur. Android has no real blur, so every bar there (nav bars, the tab bar, sheet heads) is the opaque `systemBackground` solid with its hairline: no content shows through, and labels stay readable over anything.
 - **Surfaces** stack ground → card → fill. A pressed row turns `highlight`.
-- **Shadows:** the segmented control's thumb (as on iOS), the Diagnose floating button, and the floating tab bar: one soft shadow (4-pt y offset, 14-pt blur, black at 12 % in light, 50 % in dark so it reads on black; `boxShadow`, which Android draws natively). Nothing else floats, so nothing else casts one. The lit-light glow is the only coloured halo. Sheets sit over a scrim and cast none.
+- **Shadows:** the segmented control's thumb (as on iOS), the Diagnose floating button, and the floating tab bar: one soft shadow (4-pt y offset, 14-pt blur, black at 12 % in light, 50 % in dark so it reads on black; `boxShadow`, which Android draws natively). The full-screen map's floating device nodes each sit over a small flat ellipse (black at 12 % in light, 50 % in dark), since they float too. Nothing else floats, so nothing else casts one. The lit-light glow is the only coloured halo. Sheets sit over a scrim and cast none.
 - **Retired:** the perforated texture. It's gone from the verdict card and the splash.
 
 ## Components
@@ -249,6 +249,14 @@ Five equal columns in a hero card: a 22-dp lamp (green, orange or red with its g
 ### The network map (signature)
 The router in the middle, the internet above, devices on a ring, the agent's PC at the bottom: circular nodes with a type glyph and a status ring, an orange badge and "New" for new devices. A provider outage breaks the internet link in red dashes. The selected node gets a `tint` ring. A caption says it shows who shares the network, not wiring.
 
+- **Full screen:** the card's Full screen button ("Show the map full screen") or a tap on empty map opens it edge to edge over the tab bar, keeping the card's zoom, focus, search and filter. It closes with its close button, a swipe down on the top bar, or Back, and the card's zoom starts over. Only this screen turns with the phone; the rest of the app stays portrait (the web follows the window).
+- **Top bar and controls:** opaque `secondaryGroupedBackground` with a hairline, on every platform: close, the title, Fit to results (while searching or filtering) and Fit; then the search field, the All / New / Offline / Problems chips, and a chip row of people. Matches stay bright and the rest dims; nothing disappears. With no matches the map says "No devices match" with Clear.
+- **Focus on a person:** an avatar or a people chip zooms to that cluster and dims the rest, with "Showing {name}'s devices" and a clear button under the chips. Again, or All, shows everyone.
+- **Gestures:** pinch, pan with one finger at every zoom, double-tap on empty space to zoom, Fit. A tap on a node answers at once (no double-tap wait in full screen).
+- **Peek card:** a tapped device slides up in a `secondaryGroupedBackground` panel over the bottom of the map (a fade under Reduce Motion): name, whose it is, status chip, last ping or "Not pinged lately", Ping (owners and admins, while the agent is online; otherwise disabled with the reason) and Open (the full sheet). The screen reader moves to it as it opens and back to the node as it closes. A tap on empty map or the close button dismisses it.
+- **Live ping:** while a ping test runs, the device's link is a `tint` dashed line whose dashes run towards the device, labelled "measuring…" (still under Reduce Motion); then it takes its measured colour and shows the ms for 10 minutes.
+- **Floating:** see Motion. Floating nodes cast the one soft shadow listed under Materials and depth.
+
 ### Devices: one device, older devices, Forget
 - **One device, many addresses:** phones and many laptops use a private address that changes when they reconnect. KinLAN recognises them by their name: an unknown private address whose name matches a device that also uses a private address (and isn't in the same scan) is that device, keeping its name, owner and trust, with no "Someone new joined" alert. Earlier addresses are remembered, so one coming back maps to the same device. Generic names ("android", "iPhone", "esp-…") never match. The sheet says so in a note: "Uses a private address that changes; KinLAN recognises it by its name."
 - **Older devices:** a device not seen for 30 days (7 for a private address) leaves the lists, the map and the counts. The lists end with a plain "Show N older devices" button that loads them under "Older devices", dimmed, their second line "Last seen {date}". Nothing is deleted by itself.
@@ -272,7 +280,8 @@ Only transform and opacity animate.
 - **Scroll-linked:** the collapsing title and the bar material follow the finger, so they need no Reduce Motion variant.
 - **The ignite** of the five lights is the one signature moment; the splash repeats it once per cold start.
 - **Reduce Motion:** every movement becomes a short fade (`motion.reducedFade`, 150 ms) and loops stop (the failing ring holds still).
-- No decorative motion on data.
+- No decorative motion on data, with one exception.
+- **The exception, the map's drift:** in the full-screen map only, each device node bobs 2–3 px over a 3–5 s period, with its own phase, and its link follows. It's allowed only because it gets out of the way: it freezes the moment a finger touches, pans, zooms or selects, while a peek card is open and as the focus or a filter changes, and resumes 3 s after the last interaction. It never runs in the map card, under Reduce Motion, or while the agent is offline (stale data stays still and grey). It runs on the UI thread from one frame clock and shared values, never React state per frame.
 
 ## Haptics
 
