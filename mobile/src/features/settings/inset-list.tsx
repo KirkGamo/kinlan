@@ -22,11 +22,14 @@ export function useFirstRow() {
 
 export function InsetGroup({
   header,
+  info,
   footer,
   inSheet,
   children,
 }: {
   header?: string;
+  /** An InfoButton beside the header, holding what a long footer used to say. */
+  info?: ReactNode;
   footer?: string;
   /** On a sheet (itself the grouped surface), the rows sit one step darker or lighter. */
   inSheet?: boolean;
@@ -37,10 +40,11 @@ export function InsetGroup({
   return (
     <View style={styles.section}>
       {header ? (
-        <View style={styles.pad}>
+        <View style={[styles.pad, info ? styles.headerRow : null]}>
           <Text role="footnote" color="text2" accessibilityRole="header">
             {header}
           </Text>
+          {info}
         </View>
       ) : null}
       <View style={[styles.group, inSheet && styles.groupInSheet]}>
@@ -166,6 +170,7 @@ export function ListRow({
 const useStyles = makeStyles(({ colors }) => ({
   section: { gap: space.s2 - 2, paddingTop: space.s2 },
   pad: { paddingHorizontal: space.s4 },
+  headerRow: { flexDirection: 'row', alignItems: 'center', gap: space.s2 },
   group: {
     backgroundColor: colors.secondaryGroupedBackground,
     borderRadius: radius.group,

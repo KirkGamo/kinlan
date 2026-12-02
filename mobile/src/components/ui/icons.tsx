@@ -97,6 +97,8 @@ export const GLYPHS = {
   eyeSlash: { outline: [s(EYE), s(circle(12, 12, 3.25)), s('M4.25 3.75l15.5 16.5')] },
   // Field errors: a circled exclamation mark beside the message
   alert: { outline: [s(circle(12, 12, 9.25)), s('M12 7.5v5.25'), s('M12 16.5h.01')] },
+  // An InfoButton: a circled "i" that opens a short explainer sheet
+  info: { outline: [s(circle(12, 12, 9.25)), s('M12 11v5.5'), s('M12 7.5h.01')] },
   // Features
   layers: { outline: [s('M12 3.5 3 8.25 12 13l9-4.75Z'), s('M3 12.25 12 17l9-4.75'), s('M3 16.25 12 21l9-4.75')] },
   pulse: { outline: [s('M2.75 12h4l2.5-6.25 4.5 12.5 2.5-6.25h5')] },

@@ -11,7 +11,7 @@ import type { AlertKind } from '@/api/alerts';
 import { pushSupported, useNotificationSwitches, useUpdateNotificationSwitches, type PushSwitch } from '@/api/push';
 import { useMe, useSession } from '@/api/session';
 import { useAlertSettings, useDeleteAccount, useRemoveMember } from '@/api/settings';
-import { Button, Card, ErrorCard, Loader, Mark, Screen, StatusChip, Text, Wordmark } from '@/components/ui';
+import { Button, Card, ErrorCard, InfoButton, Loader, Mark, Screen, StatusChip, Text, Wordmark } from '@/components/ui';
 import { ROLE_WORD } from '@/features/account/account-sheet';
 import { Avatar } from '@/features/account/avatar';
 import { mutedUntil } from '@/features/alerts/model';
@@ -51,7 +51,18 @@ export default function SettingsScreen() {
       <AccountHeader />
       {circle ? (
         <>
-          <InsetGroup header="Circle" footer={`You’re ${YOU_ARE[circle.role]}. ${ROLE_MEANS[circle.role]}`}>
+          <InsetGroup
+            header="Circle"
+            footer={`You’re ${YOU_ARE[circle.role]}.`}
+            info={
+              <InfoButton
+                topic="roles"
+                title="Roles in a Circle"
+                icon="person"
+                sentence={`You’re ${YOU_ARE[circle.role]}. ${ROLE_MEANS[circle.role]}`}
+                bullets={[`Owner: ${ROLE_MEANS.owner}`, `Admin: ${ROLE_MEANS.admin}`, `Viewer: ${ROLE_MEANS.viewer}`]}
+              />
+            }>
             <ListRow title="Name" value={circle.name} />
             <ListRow title="Your role" value={ROLE_WORD[circle.role]} />
           </InsetGroup>
@@ -134,7 +145,7 @@ function MembersSection({ circle }: { circle: Circle }) {
       ) : (
         <InsetGroup
           header={`Members (${members.data.length})`}
-          footer={isOwner ? 'Tap someone to change their role or remove them.' : 'Only an owner can invite people.'}>
+          footer={isOwner ? 'Tap someone to change their role' : 'Only an owner can invite people.'}>
           {members.data.map((m) => {
             const mine = m.user_id === me.data?.id;
             const editable = isOwner && !mine;
@@ -189,7 +200,17 @@ function SitesSection({ circle }: { circle: Circle }) {
   }
   if (sites.isError) return <ErrorCard message={sites.error.message} onRetry={() => void sites.refetch()} />;
   return (
-    <InsetGroup header="Sites" footer="A site is one network, like your home Wi-Fi or a lab.">
+    <InsetGroup
+      header="Sites"
+      info={
+        <InfoButton
+          topic="sites"
+          title="Sites"
+          icon="globe"
+          sentence="A site is one network, like your home Wi-Fi or a lab."
+          bullets={['Each site needs the agent running on one PC on that network.']}
+        />
+      }>
       {sites.data.length === 0 ? <ListRow key="none" title="No sites yet" /> : null}
       {sites.data.map((s) => (
         <SiteRow key={s.id} site={s} manage={manage} now={sites.dataUpdatedAt} />
@@ -252,11 +273,12 @@ function AlertsSection({ circle }: { circle: Circle }) {
 
 // ---------------------------------------------------------------- push switches (yours)
 
-const PUSH_ROWS: { key: PushSwitch; kind: AlertKind; title: string; hint: string }[] = [
-  { key: 'outages', kind: 'internet', title: 'Outages', hint: 'A site goes down, or comes back online.' },
-  { key: 'new_devices', kind: 'devices', title: 'New devices', hint: 'Someone new joins a network, or a member doesn’t recognise a device.' },
-  { key: 'security', kind: 'security', title: 'Risky open ports', hint: 'A device has a service open that it shouldn’t.' },
-  { key: 'performance', kind: 'speed', title: 'Slow internet and lost data', hint: 'Off by default: these stay in the Alerts tab.' },
+/** Each switch: a one-line hint on the row; the full sentence is in the section's info sheet. */
+const PUSH_ROWS: { key: PushSwitch; kind: AlertKind; title: string; hint: string; full: string }[] = [
+  { key: 'outages', kind: 'internet', title: 'Outages', hint: 'Down, or back online', full: 'A site goes down, or comes back online.' },
+  { key: 'new_devices', kind: 'devices', title: 'New devices', hint: 'Someone new joins', full: 'Someone new joins a network, or a member doesn’t recognise a device.' },
+  { key: 'security', kind: 'security', title: 'Risky open ports', hint: 'A risky service is open', full: 'A device has a service open that it shouldn’t.' },
+  { key: 'performance', kind: 'speed', title: 'Slow internet and lost data', hint: 'Off by default', full: 'Off by default: these stay in the Alerts tab.' },
 ];
 
 /** Each member's own push switches for this Circle; any role can change their own. */
@@ -267,7 +289,7 @@ function PushSection({ circle }: { circle: Circle }) {
   if (!pushSupported) {
     return (
       <InsetGroup header="Push notifications">
-        <ListRow title="Push needs the Android app" subtitle="On the web, open problems show on Overview and in Alerts." />
+        <ListRow title="Push needs the Android app" subtitle="On the web, see Overview and Alerts" />
       </InsetGroup>
     );
   }
@@ -283,7 +305,18 @@ function PushSection({ circle }: { circle: Circle }) {
   if (switches.isError) return <ErrorCard message={switches.error.message} onRetry={() => void switches.refetch()} />;
   return (
     <>
-      <InsetGroup header="Push notifications" footer="Just you: everyone in the Circle picks their own.">
+      <InsetGroup
+        header="Push notifications"
+        footer="Just for you"
+        info={
+          <InfoButton
+            topic="push notifications"
+            title="Push notifications"
+            icon="bell"
+            sentence="Just you: everyone in the Circle picks their own."
+            bullets={PUSH_ROWS.map((r) => `${r.title}: ${r.full}`)}
+          />
+        }>
         {PUSH_ROWS.flatMap((row) => {
           const until = switches.data.muted_until?.[row.kind];
           const rows = [
@@ -338,10 +371,21 @@ function PushSection({ circle }: { circle: Circle }) {
 function VibrationSection() {
   const on = useHapticsEnabled();
   return (
-    <InsetGroup header="Feel" footer="Saved on this phone.">
+    <InsetGroup
+      header="Feel"
+      footer="Saved on this phone."
+      info={
+        <InfoButton
+          topic="vibration"
+          title="Vibration"
+          icon="pulse"
+          sentence="A light tap when you pick, switch or finish something."
+          bullets={['It follows your phone’s touch feedback setting.', 'Alerts and refreshes never vibrate the open app.']}
+        />
+      }>
       <ListRow
         title="Vibration"
-        subtitle="A light tap when you pick, switch or finish something. Follows your phone’s touch feedback setting."
+        subtitle="A light tap as you act"
         end={
           <KinSwitch
             value={on}

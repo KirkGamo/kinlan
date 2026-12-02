@@ -6,7 +6,7 @@ import { useSiteSummary, type Circle, type Site } from '@/api/circles';
 import { useDevices, useMembers, type Device, type Member } from '@/api/overview';
 import { selectSite, useTabData } from '@/api/selection';
 import { useOlderCount, useOlderDevices, useReviewDevices } from '@/api/devices';
-import { Button, Card, Chips, ErrorCard, Loader, Screen, SearchField, SegmentedControl, Text } from '@/components/ui';
+import { Button, Card, Chips, ErrorCard, InfoButton, Loader, Screen, SearchField, SegmentedControl, Text } from '@/components/ui';
 import { DeviceMap } from '@/features/devices/device-map';
 import { DeviceActions } from '@/features/devices/device-actions';
 import {
@@ -32,6 +32,9 @@ import { haptics } from '@/haptics';
 import { makeStyles, size, space, useTheme } from '@/theme';
 
 type View_ = 'people' | 'status' | 'map';
+
+/** The older devices' caption, in full for screen readers. */
+const OLDER_FULL = 'Not seen for 30 days, or 7 for a private address. Owners and admins can forget one in its sheet.';
 const VIEWS: { key: View_; label: string }[] = [
   { key: 'people', label: 'People' },
   { key: 'status', label: 'Status' },
@@ -338,21 +341,47 @@ function Live({ circle, site, sites, canManage }: { circle: Circle; site: Site; 
       {listed && showOlder && older.isPending ? <Loader label="Loading older devices" /> : null}
       {listed && showOlder && older.isError ? <ErrorCard message={older.error.message} onRetry={() => void older.refetch()} /> : null}
       {listed && showOlder && older.data ? (
-        <View style={styles.footnote}>
-          <Text role="footnote" color="text2">
-            {older.data.length
-              ? 'Not seen for 30 days, or 7 for a private address. Owners and admins can forget one in its sheet.'
-              : 'No older devices.'}
+        <View style={[styles.footnote, styles.caption]}>
+          <Text
+            role="footnote"
+            color="text2"
+            numberOfLines={1}
+            shrink
+            accessibilityLabel={older.data.length ? OLDER_FULL : undefined}>
+            {older.data.length ? 'Not seen for 30 days or more' : 'No older devices.'}
           </Text>
+          {older.data.length ? (
+            <InfoButton
+              topic="older devices"
+              title="Older devices"
+              icon="devices"
+              sentence="Devices not seen for 30 days, or 7 for a private address, leave the lists and the map."
+              bullets={['Nothing is deleted by itself.', 'Owners and admins can forget one in its sheet.']}
+            />
+          ) : null}
         </View>
       ) : null}
       {canManage ? (
         <>
-          <SectionHeader title="Risky ports" />
+          <SectionHeader
+            title="Risky ports"
+            end={
+              <InfoButton
+                topic="risky ports"
+                title="Risky ports"
+                icon="shield"
+                sentence="Checks every device for services that let others in."
+                bullets={['Open file sharing', 'Remote access', 'Unencrypted logins', 'It runs by itself every night at 3:00.']}
+              />
+            }
+          />
           <Card>
-            <Text role="footnote" color="text2">
-              Checks every device for open file sharing, remote access and unencrypted logins. It runs
-              by itself every night at 3:00.
+            <Text
+              role="footnote"
+              color="text2"
+              numberOfLines={1}
+              accessibilityLabel="Checks every device for open file sharing, remote access and unencrypted logins. It runs by itself every night at 3:00.">
+              Checks nightly at 3:00
             </Text>
             <PortCheck siteId={site.id} disabled={stale} why={stale ? 'Port checks run from the agent, which is offline right now.' : undefined} />
           </Card>
@@ -436,4 +465,5 @@ function byStatus(list: Device[]): Group[] {
 const useStyles = makeStyles(() => ({
   center: { minHeight: size.loading, alignItems: 'center', justifyContent: 'center' },
   footnote: { paddingHorizontal: space.s4 },
+  caption: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.s2 },
 }));

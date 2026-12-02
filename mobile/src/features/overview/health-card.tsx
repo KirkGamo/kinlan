@@ -10,7 +10,7 @@ import Animated, {
 import Svg, { Path } from 'react-native-svg';
 
 import type { Deduction } from '@/api/circles';
-import { decorative, Icon, Text } from '@/components/ui';
+import { decorative, Icon, InfoButton, Text } from '@/components/ui';
 import { space, makeStyles, useTheme } from '@/theme';
 
 import { GroupItem, InsetGroup } from './inset-group';
@@ -23,7 +23,7 @@ const SWEEP_MS = 1_100;
 /**
  * Health grade (briefs.md section 1) as an inset group: a gauge whose arc sweeps (in tint) while
  * the score counts up, the largest reason, and a "Why this grade?" row that lists every deduction
- * as rows in place. The grading scale is the group's footer.
+ * as rows in place. The grading scale is behind the info button by the header.
  */
 export function HealthCard({
   score,
@@ -56,8 +56,19 @@ export function HealthCard({
   const arc = useAnimatedProps(() => ({ strokeDashoffset: ARC_LENGTH * (1 - progress.value) }));
 
   return (
-    <InsetGroup header="Health" footer="A is 90 or more, C is 70–79. Lower means more problems in the last 24 hours.">
-      {/* The scale (server app/health.py GRADES: A 90+, B 80+, C 70+, D 60+, else F) is the footer. */}
+    <InsetGroup
+      header="Health"
+      info={
+        <InfoButton
+          topic="the health grade"
+          title="Health grade"
+          icon="shield"
+          sentence="A score out of 100; lower means more problems in the last 24 hours."
+          // The scale matches the server's app/health.py GRADES.
+          bullets={['A: 90 or more', 'B: 80–89', 'C: 70–79', 'D: 60–69', 'F: under 60']}
+          technical="Each problem in the last 24 hours takes points off. “Why this grade?” lists every deduction."
+        />
+      }>
       <View style={styles.top}>
         <Svg width={112} height={70} viewBox="0 0 112 70" {...decorative}>
           <Path d={ARC} fill="none" stroke={colors.unlit} strokeWidth={10} strokeLinecap="round" />

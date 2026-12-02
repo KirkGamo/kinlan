@@ -1,8 +1,10 @@
-import { View } from 'react-native';
+import { useState } from 'react';
+import { Pressable, View } from 'react-native';
 import Svg, { Circle, G, Line } from 'react-native-svg';
 
-import { decorative, IconGlyph, Text, type IconName } from '@/components/ui';
-import { makeStyles, space, useTheme } from '@/theme';
+import { decorative, Icon, IconGlyph, InfoButton, Text, type IconName } from '@/components/ui';
+import { haptics } from '@/haptics';
+import { makeStyles, radius, space, touch, useTheme } from '@/theme';
 
 import { PROBLEMS, toneColor, type Tone } from './status';
 
@@ -11,9 +13,12 @@ type Mark = { kind: 'ring'; tone: Tone; icon: IconName; dim?: boolean } | { kind
 /**
  * What the map's colours mean: colour, icon and word together, never colour alone. It lists
  * every colour the map draws; while the agent is offline the map is all grey, and it says so.
+ * It folds behind a "Key" button; the offline note stays visible either way.
  */
 export function MapLegend({ stale }: { stale: boolean }) {
   const styles = useStyles();
+  const { colors } = useTheme();
+  const [open, setOpen] = useState(false);
   const nodes: { mark: Mark; word: string }[] = [
     { mark: { kind: 'ring', tone: 'green', icon: 'checkmark' }, word: 'Online' },
     { mark: { kind: 'ring', tone: 'grey', icon: 'minus', dim: true }, word: 'Offline (faded)' },
@@ -30,19 +35,45 @@ export function MapLegend({ stale }: { stale: boolean }) {
   ];
   return (
     <View style={styles.legend}>
-      <View style={styles.items} accessibilityRole="list" accessibilityLabel="Map key: devices">
-        {nodes.map((i) => (
-          <Item key={i.word} mark={i.mark} word={i.word} />
-        ))}
+      <View style={styles.bar}>
+        <Pressable
+          onPress={() => {
+            haptics.tick();
+            setOpen((o) => !o);
+          }}
+          hitSlop={{ top: (touch.min - 34) / 2, bottom: (touch.min - 34) / 2 }}
+          accessibilityRole="button"
+          accessibilityLabel="Map key"
+          accessibilityState={{ expanded: open }}
+          style={({ pressed }) => [styles.key, pressed && styles.pressed]}>
+          <Text role="subheadline">Key</Text>
+          <Icon name={open ? 'chevronUp' : 'chevronDown'} size={14} color={colors.text} weight={2.25} />
+        </Pressable>
+        <InfoButton
+          topic="the map's links"
+          title="Links on the map"
+          icon="pulse"
+          sentence="A line’s colour shows how well replies come back along it."
+          bullets={[
+            'The router and internet links are live.',
+            'A device’s link shows its ping test for 10 minutes.',
+          ]}
+        />
       </View>
-      <Text role="caption1" color="text2">
-        Links: the router and internet are live; a device’s link shows its ping test for 10 minutes.
-      </Text>
-      <View style={styles.items} accessibilityRole="list" accessibilityLabel="Map key: links">
-        {links.map((i) => (
-          <Item key={i.word} mark={i.mark} word={i.word} />
-        ))}
-      </View>
+      {open ? (
+        <>
+          <View style={styles.items} accessibilityRole="list" accessibilityLabel="Map key: devices">
+            {nodes.map((i) => (
+              <Item key={i.word} mark={i.mark} word={i.word} />
+            ))}
+          </View>
+          <View style={styles.items} accessibilityRole="list" accessibilityLabel="Map key: links">
+            {links.map((i) => (
+              <Item key={i.word} mark={i.mark} word={i.word} />
+            ))}
+          </View>
+        </>
+      ) : null}
       {stale ? (
         <Text role="caption1" color="text2">
           The agent is offline, so every ring and link is grey until it reports again.
@@ -84,8 +115,19 @@ function Item({ mark, word }: { mark: Mark; word: string }) {
   );
 }
 
-const useStyles = makeStyles(() => ({
+const useStyles = makeStyles(({ colors }) => ({
   legend: { gap: space.s2 },
+  bar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  key: {
+    minHeight: 34,
+    paddingHorizontal: space.s3,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.s1 + 2,
+    borderRadius: radius.pill,
+    backgroundColor: colors.raised,
+  },
+  pressed: { opacity: 0.7 },
   items: { flexDirection: 'row', flexWrap: 'wrap', columnGap: space.s4, rowGap: space.s2 },
   item: { flexDirection: 'row', alignItems: 'center', gap: space.s1 + 2 },
 }));

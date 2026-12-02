@@ -160,7 +160,7 @@ The names in brackets are the older roles; they still work and map onto these. N
 
 ## Icons
 
-One SF-style set drawn for KinLAN (`mobile/src/components/ui/icons.tsx`): 24-unit grid, 1.5 outline stroke with round caps and joins, filled variants where a selected state needs one (the tab bar). `shield` marks the Security Checkup and `copy` copies a value. Use `<Icon name="…" color={…} />`, or `<IconGlyph>` inside an existing `<Svg>` (the map). Device types map to glyphs through `DEVICE_ICONS` in `features/devices/icons.tsx`. Small icons (chips, buttons) take a heavier `weight` (2 to 2.6) so they read at 13 to 20 pt. Apple's SF Symbols can't ship on Android or the web (licence), so new glyphs are drawn in the same style and added to the set, never imported.
+One SF-style set drawn for KinLAN (`mobile/src/components/ui/icons.tsx`): 24-unit grid, 1.5 outline stroke with round caps and joins, filled variants where a selected state needs one (the tab bar). `shield` marks the Security Checkup, `copy` copies a value and `info` (a circled "i") opens an explainer. Use `<Icon name="…" color={…} />`, or `<IconGlyph>` inside an existing `<Svg>` (the map). Device types map to glyphs through `DEVICE_ICONS` in `features/devices/icons.tsx`. Small icons (chips, buttons) take a heavier `weight` (2 to 2.6) so they read at 13 to 20 pt. Apple's SF Symbols can't ship on Android or the web (licence), so new glyphs are drawn in the same style and added to the set, never imported.
 
 ## Layout
 
@@ -233,6 +233,14 @@ iOS inset grouped rows (`components/ui/field.tsx`), the only text-entry primitiv
 - **Detents:** pass `detents={['medium', 'large']}` to open at half height (50%) and drag up to nearly full (92%); springs carry it between detents, a flick moves it one step, and the body scrolls inside. Without `detents`, the sheet fits its content up to the large height.
 - Closes with the close button, the scrim, Esc, system Back, or a drag down past 30% (a tick as it crosses) or a quick flick. Enters with a spring; Reduce Motion fades. With the keyboard up, the sheet rides on it.
 
+### Info buttons and explainers (`InfoButton`, `ExplainSheet`)
+Less text on screen, the full story one tap away.
+- **InfoButton:** the `info` glyph (20 pt) in the secondary label colour in a 24-pt box with a 44/48 target (hitSlop). Screen-reader label "About {topic}". It sits beside a section header (`info` on `SectionLabel`, `InsetGroup`, the Settings `InsetGroup`, or `end` on the Devices `SectionHeader`) or at the end of a one-line caption.
+- **ExplainSheet:** a `Sheet` with `detents={['medium', 'large']}`: an icon tile and title, ONE plain sentence (body), an optional short bullet list (callout, secondary) or small diagram, and an optional "Technical detail" fold in `tint`, closed at first.
+- **The One-Line Caption Rule.** A card or section's subtitle or footer is one line, about 8 words at most (`numberOfLines={1}`): "Pinch to zoom · tap a person", "Checks nightly at 3:00". The full sentence moves into the InfoButton's sheet, and the caption's `accessibilityLabel` keeps the full text, so screen readers lose nothing.
+- **Never behind "?":** safety warnings (losing the connection, a password for every device, the SmartScreen step), errors, stale and offline notes, and every status (colour + icon + word) stay on screen.
+- The map's key folds behind a "Key" button; each item keeps its icon, colour and word when shown.
+
 ### Tab bar (`TabsShell`, `TabBar`)
 One JS tabs navigator for Android and the web, drawn by the same component on both.
 - **Shape:** a floating capsule 64 pt tall with fully round, continuous ends (radius 32), 16 pt from the left and right edges and 12 pt above the bottom safe-area inset (`size.tabBar`, `size.tabBarGap`).
@@ -247,7 +255,7 @@ One JS tabs navigator for Android and the web, drawn by the same component on bo
 Five equal columns in a hero card: a 22-dp lamp (green, orange or red with its glow, or unlit with a rim), the layer name, and its value with tabular figures. On open and after a site switch the lights ignite left to right (110-ms stagger, each popping to 1.18). A failing light keeps a slow red breathing ring. Tapping a lamp opens its layer sheet. Keep the five names and their order.
 
 ### The network map (signature)
-The router in the middle, the internet above, devices on a ring, the agent's PC at the bottom: circular nodes with a type glyph and a status ring, an orange badge and "New" for new devices. A provider outage breaks the internet link in red dashes. The selected node gets a `tint` ring. A caption says it shows who shares the network, not wiring.
+The router in the middle, the internet above, devices on a ring, the agent's PC at the bottom: circular nodes with a type glyph and a status ring, an orange badge and "New" for new devices. A provider outage breaks the internet link in red dashes. The selected node gets a `tint` ring. A one-line caption ("Pinch to zoom · tap a person") and an info button say it shows who shares the network, not wiring.
 
 - **Full screen:** the card's Full screen button ("Show the map full screen") or a tap on empty map opens it edge to edge over the tab bar, keeping the card's zoom, focus, search and filter. It closes with its close button, a swipe down on the top bar, or Back, and the card's zoom starts over. Only this screen turns with the phone; the rest of the app stays portrait (the web follows the window).
 - **Top bar and controls:** opaque `secondaryGroupedBackground` with a hairline, on every platform: close, the title, Fit to results (while searching or filtering) and Fit; then the search field, the All / New / Offline / Problems chips, and a chip row of people. Matches stay bright and the rest dims; nothing disappears. With no matches the map says "No devices match" with Clear.
@@ -321,6 +329,7 @@ export function Thing() {
 - **Do** use inset grouped sections for lists and hairlines inset to the text.
 - **Do** design the four states for every screen: loading (the five-dot loader or the unlit strip, plus the "Waking up KinLAN's server" hint), empty, error (Try again) and stale (unlit lights, last seen, hidden online counts).
 - **Do** check both appearances and Reduce Motion before calling a screen done.
+- **Do** keep captions to one line and put the rest behind an info button (the One-Line Caption Rule).
 
 ### Don't
 - **Don't** use yellow for a status, or green, orange or red for decoration.
