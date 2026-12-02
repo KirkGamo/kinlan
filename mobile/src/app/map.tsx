@@ -1,6 +1,6 @@
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Pressable, View, type LayoutChangeEvent } from 'react-native';
+import { Pressable, StyleSheet, useWindowDimensions, View, type LayoutChangeEvent } from 'react-native';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withSpring } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -11,13 +11,15 @@ import { usePingDevice } from '@/api/devices';
 import { useDevices, useMembers, type Device } from '@/api/overview';
 import { useTabData } from '@/api/selection';
 import { useMe } from '@/api/session';
-import { ErrorCard, Icon, Loader, Text } from '@/components/ui';
+import { Button, Chips, ErrorCard, Icon, Loader, SearchField, Text } from '@/components/ui';
 import { ToolButton } from '@/features/devices/device-map';
 import { StaleNote } from '@/features/devices/device-list';
 import { DeviceSheet } from '@/features/devices/device-sheet';
+import { MAP_FILTERS, mapMatches, type MapFilter } from '@/features/devices/map/filters';
 import { readHandoff } from '@/features/devices/map/handoff';
-import { layoutMap } from '@/features/devices/map/layout';
-import { mapLooks } from '@/features/devices/map/looks';
+import { boundsOf, layoutMap, type Point } from '@/features/devices/map/layout';
+import { mapLooks, problemIds } from '@/features/devices/map/looks';
+import { searchMatches } from '@/features/devices/model';
 import { MapView, type MapViewHandle } from '@/features/devices/map/map-view';
 import { allowRotation, lockPortrait } from '@/features/devices/map/orientation';
 import { PeekCard } from '@/features/devices/map/peek';
@@ -29,6 +31,8 @@ import { makeStyles, motion, radius, space, touch, useTheme } from '@/theme';
 /** A drag down on the top bar past this (or a quick flick) closes the map. */
 const CLOSE_DRAG = 120;
 const CLOSE_FLICK = 800;
+/** The people chip that clears the focus. */
+const ALL = '__all__';
 
 function close() {
   if (router.canGoBack()) router.back();
@@ -125,6 +129,8 @@ function FullMap({ circle, site, canManage, bottomInset }: { circle: Circle; sit
   // What the card was showing, read once as the map opens.
   const [handoff] = useState(() => readHandoff(site.id));
   const [person, setPerson] = useState<string | null>(handoff?.person ?? null);
+  const [query, setQuery] = useState(handoff?.query ?? '');
+  const [filter, setFilter] = useState<MapFilter>(handoff?.filter ?? 'all');
   const [peekId, setPeekId] = useState<string | null>(null);
   const [sheetId, setSheetId] = useState<string | null>(null);
   const map = useRef<MapViewHandle>(null);
@@ -151,6 +157,23 @@ function FullMap({ circle, site, canManage, bottomInset }: { circle: Circle; sit
   const byId = new Map(list.map((d) => [d.id, d]));
   const peek = peekId ? byId.get(peekId) : undefined;
 
+  // Search and filter chips: matches stay bright, the rest dims; a focused person dims the others.
+  const problems = problemIds(list);
+  const shows = (d: Device) => mapMatches(d, filter, problems) && searchMatches(d, query);
+  const filtering = filter !== 'all' || query.trim().length > 0;
+  const matchPoints: Point[] = [
+    ...layout.nodes.filter((n) => {
+      const d = byId.get(n.id);
+      return !!d && shows(d);
+    }),
+    ...[layout.router, layout.pc].filter((p) => {
+      const d = p.id ? byId.get(p.id) : undefined;
+      return !!d && shows(d);
+    }),
+  ];
+  const noMatch = filtering && matchPoints.length === 0;
+  const hasMatch = (key: string) => layout.clusters.find((c) => c.key === key)?.ids.some((id) => shows(byId.get(id)!)) ?? false;
+
   const looks = mapLooks({
     layout,
     devices: list,
@@ -161,12 +184,42 @@ function FullMap({ circle, site, canManage, bottomInset }: { circle: Circle; sit
     meId,
     selectedId: peekId,
     person,
-    faded: (d: Device) => !!person && clusterOf.get(d.id) !== person,
-    narrowed: !!person,
-    clusterFaded: (key) => !!person && person !== key,
+    faded: (d: Device) => !shows(d) || (!!person && clusterOf.get(d.id) !== person),
+    narrowed: filtering || !!person,
+    clusterFaded: (key) => (!!person && person !== key) || (filtering && !hasMatch(key)),
     measuringId: pingingId,
     linkTextId: peekId,
   });
+
+  // Focus on a person: zoom to their cluster and dim the rest; again (or All) shows everyone.
+  const focusPerson = (key: string | null) => {
+    haptics.tick();
+    setPerson(key);
+    const c = key ? layout.clusters.find((x) => x.key === key) : undefined;
+    if (c) map.current?.focus(c.box);
+    else map.current?.fit();
+  };
+  const focused = person ? layout.clusters.find((c) => c.key === person) : undefined;
+  const focusWords = !focused
+    ? ''
+    : focused.kind === 'shared'
+      ? 'Showing shared devices'
+      : focused.kind === 'unsure'
+        ? 'Showing devices nobody has claimed yet'
+        : `Showing ${focused.name}’s devices`;
+  const people = [{ key: ALL, label: 'All' }, ...layout.clusters.map((c) => ({ key: c.key, label: c.name }))];
+
+  const fitResults = () => {
+    const box = boundsOf(matchPoints, 60);
+    if (box) map.current?.focus(box);
+  };
+  const clearFilters = () => {
+    setQuery('');
+    setFilter('all');
+    map.current?.fit();
+  };
+  const win = useWindowDimensions();
+  const wide = win.width > win.height; // landscape: search and filters share a row
 
   const closePeek = () => {
     const id = peekId;
@@ -235,10 +288,7 @@ function FullMap({ circle, site, canManage, bottomInset }: { circle: Circle; sit
           haptics.tick();
           setPeekId(id);
         }}
-        onCluster={(key) => {
-          haptics.tick();
-          setPerson((p) => (p === key ? null : key));
-        }}
+        onCluster={(key) => focusPerson(person === key ? null : key)}
         onEmptyTap={() => {
           if (peekId) closePeek();
         }}
@@ -248,20 +298,68 @@ function FullMap({ circle, site, canManage, bottomInset }: { circle: Circle; sit
 
   return (
     <Animated.View style={[styles.screen, dragged]}>
+      {/* The swipe down lives on the top bar only, so the chips below still scroll sideways. */}
       <GestureDetector gesture={swipe}>
         <View>
           <TopBar title="Network map">
-            <ToolButton icon="search" label="Fit" onPress={() => map.current?.fit()} />
+            {filtering && !noMatch ? <ToolButton icon="search" label="Fit to results" onPress={fitResults} /> : null}
+            <ToolButton icon="expand" label="Fit" a11yLabel="Fit the whole map" onPress={() => map.current?.fit()} />
           </TopBar>
+        </View>
+      </GestureDetector>
+      <View>
+          <View style={[styles.controls, wide && styles.controlsWide, { paddingLeft: insets.left + space.s3, paddingRight: insets.right + space.s3 }]}>
+            <View style={wide ? styles.half : undefined}>
+              <SearchField value={query} onChangeText={setQuery} label="Search the map" placeholder="Name, maker, IP or owner" />
+            </View>
+            <View style={wide ? styles.half : undefined}>
+              <Chips label="Filter the map" variant="filter" options={MAP_FILTERS} value={filter} onChange={setFilter} />
+            </View>
+          </View>
+          {layout.clusters.length > 1 ? (
+            <View style={[styles.people, { paddingLeft: insets.left + space.s3, paddingRight: insets.right + space.s3 }]}>
+              <Chips
+                label="Focus on a person"
+                variant="outline"
+                options={people}
+                value={person ?? ALL}
+                onChange={(key) => focusPerson(key === ALL || key === person ? null : key)}
+              />
+            </View>
+          ) : null}
+          {focused ? (
+            <View style={[styles.focus, { paddingLeft: insets.left + space.s4, paddingRight: insets.right + space.s3 }]} accessibilityLiveRegion="polite">
+              <Text role="footnote" shrink>
+                {focusWords}
+              </Text>
+              <Pressable
+                onPress={() => focusPerson(null)}
+                hitSlop={(touch.min - 28) / 2}
+                accessibilityRole="button"
+                accessibilityLabel="Clear the focus and show everyone"
+                style={({ pressed }) => [styles.clearFocus, pressed && styles.pressed]}>
+                <Icon name="xmark" size={12} color={colors.text2} weight={2.75} />
+              </Pressable>
+            </View>
+          ) : null}
           {stale ? (
             <View style={[styles.note, { paddingLeft: insets.left + space.s4, paddingRight: insets.right + space.s4 }]}>
               <StaleNote />
             </View>
           ) : null}
-        </View>
-      </GestureDetector>
+      </View>
       <View style={styles.area} onLayout={onLayout}>
         {body}
+        {noMatch ? (
+          <View style={styles.noMatch} pointerEvents="box-none">
+            <View style={styles.noMatchCard} accessibilityLiveRegion="polite">
+              <Text role="headline" align="center">
+                No devices match
+              </Text>
+              <Button label="Clear" variant="plain" onPress={clearFilters} accessibilityHint="Clears the search and the filter" />
+            </View>
+          </View>
+        ) : null}
         <View style={[styles.peek, { paddingLeft: insets.left + space.s3, paddingRight: insets.right + space.s3 }]} pointerEvents="box-none">
           {peek ? (
             <PeekCard
@@ -314,6 +412,34 @@ const useStyles = makeStyles(({ colors }) => ({
   pressed: { opacity: 0.7 },
   tools: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: space.s2 },
   note: { paddingVertical: space.s2, backgroundColor: colors.secondaryGroupedBackground },
+  controls: { paddingBottom: space.s2, gap: space.s2, backgroundColor: colors.secondaryGroupedBackground },
+  controlsWide: { flexDirection: 'row', alignItems: 'center', gap: space.s3 },
+  half: { flex: 1, minWidth: 0 },
+  people: { paddingBottom: space.s2, backgroundColor: colors.secondaryGroupedBackground },
+  focus: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.s2,
+    paddingVertical: space.s2,
+    backgroundColor: colors.secondaryGroupedBackground,
+    borderTopWidth: 1,
+    borderTopColor: colors.separator,
+  },
+  clearFocus: {
+    width: 28,
+    height: 28,
+    borderRadius: radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.raised,
+  },
+  noMatch: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', padding: space.gutter },
+  noMatchCard: {
+    padding: space.card,
+    gap: space.s2,
+    borderRadius: radius.card,
+    backgroundColor: colors.secondaryGroupedBackground,
+  },
   area: { flex: 1, overflow: 'hidden' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: space.gutter, gap: space.s3 },
   peek: { position: 'absolute', left: 0, right: 0, bottom: 0, alignItems: 'center' },
