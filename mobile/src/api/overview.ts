@@ -58,7 +58,15 @@ export type Device = {
   last_seen_at: string;
   open_risky_ports: number;
   is_agent: boolean; // the PC running this site's agent
+  /** A member tapped "I don't recognise this"; cleared when it's trusted. */
+  reported_by_name: string | null;
+  reported_at: string | null;
+  /** When an owner or admin said they blocked it on the router ("I've blocked it"). */
+  blocked_at: string | null;
+  /** blocking: waiting for two scans without it; confirmed: not seen since; seen_again: back. */
+  block_state: BlockState;
 };
+export type BlockState = 'none' | 'blocking' | 'confirmed' | 'seen_again';
 export type Member = { user_id: string; display_name: string; email: string; role: Role };
 type List<T> = { items: T[]; next_cursor: string | null };
 

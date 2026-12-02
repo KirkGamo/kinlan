@@ -11,8 +11,10 @@ import {
   type DeviceDetail,
   type PingTest,
 } from '@/api/devices';
+import { useBlockDevice, useReportDevice } from '@/api/checkup';
 import type { DeviceType, Member } from '@/api/overview';
 import { Button, Chips, Field, Icon, Loader, Sheet, StatusChip, Text } from '@/components/ui';
+import { BlockSheet, blockChip } from '@/features/checkup/block-sheet';
 import { day, ms } from '@/features/overview/model';
 import { haptics } from '@/haptics';
 import { radius, size, space, touch, makeStyles, useTheme } from '@/theme';
@@ -33,8 +35,9 @@ const CELL = 28;
 /**
  * Device detail as a bottom sheet (briefs.md section 2). It opens at the medium detent with the
  * name, status, "Whose is this?" and the main actions; dragged up to large it shows the ping
- * result, the facts, earlier ping tests, open ports, and name and type. KinLAN can't block
- * devices, so it never offers to.
+ * result, the facts, earlier ping tests, open ports, and name and type. Any member can report a
+ * device they don't recognise; owners and admins get the guided block (steps for the router's
+ * block list, then the scans confirm it's gone). KinLAN never blocks a device itself.
  */
 export function DeviceSheet({
   deviceId,
@@ -197,6 +200,8 @@ function Body({
         </Text>
       ) : null}
 
+      <Unrecognised d={d} siteId={siteId} canManage={canManage} />
+
       {/* Large detent: the ping result, the facts, history, ports, name and type. */}
       <PingResult d={d} ping={ping} />
 
@@ -292,6 +297,78 @@ function Body({
           accessibilityHint="It counts as a new device to review again"
         />
       ) : null}
+    </>
+  );
+}
+
+/**
+ * "I don't recognise this" (any member, on devices that aren't trusted) and the guided block
+ * (owners and admins, on reported or untrusted devices). The block happens on the router; KinLAN
+ * shows where it stands: Blocking… until two scans pass without it, then Blocked, confirmed, or
+ * Still on the network if it comes back.
+ */
+function Unrecognised({ d, siteId, canManage }: { d: DeviceDetail; siteId: string; canManage: boolean }) {
+  const styles = useStyles();
+  const report = useReportDevice(d.id, siteId);
+  const block = useBlockDevice(d.id, siteId);
+  const [blockOpen, setBlockOpen] = useState(false);
+  const chip = blockChip(d.block_state);
+  const canReport = !d.trusted && !d.reported_at;
+  const canBlock = canManage && d.block_state === 'none' && (!!d.reported_at || !d.trusted);
+  if (!canReport && !canBlock && !chip && !d.reported_by_name) return null;
+  return (
+    <>
+      {d.reported_by_name ? <Note>{`Reported by ${d.reported_by_name}: they don’t recognise it.`}</Note> : null}
+      {chip ? (
+        <View style={styles.blockState} accessibilityLiveRegion="polite">
+          <StatusChip tone={chip.tone} label={chip.label} />
+          <View style={styles.factValue}>
+            <Text role="footnote" color="text2">
+              {d.block_state === 'blocking'
+                ? 'Waiting for two scans without it.'
+                : d.block_state === 'confirmed'
+                  ? 'The scans haven’t seen it since you blocked it on the router.'
+                  : 'It was seen after you blocked it on the router.'}
+            </Text>
+          </View>
+        </View>
+      ) : null}
+      {canManage && d.block_state === 'seen_again' ? (
+        <Button label="Try the steps again" variant="tinted" onPress={() => setBlockOpen(true)} />
+      ) : null}
+      {canManage && chip ? (
+        <Button
+          label="Undo"
+          variant="plain"
+          loading={block.isPending}
+          onPress={() => block.mutate(false)}
+          accessibilityHint="Clears “I’ve blocked it”. To let the device back on, remove it from the router’s block list too."
+        />
+      ) : null}
+      {canBlock ? (
+        <Button
+          label="Block this device"
+          variant="tinted"
+          onPress={() => setBlockOpen(true)}
+          accessibilityHint="Shows how to block it on your router, then KinLAN confirms it’s gone"
+        />
+      ) : null}
+      {canReport ? (
+        // The quiet action: it alerts the owners and admins, so it stays plain text.
+        <Button
+          label="I don’t recognise this"
+          variant="plain"
+          loading={report.isPending}
+          onPress={() => report.mutate(undefined, { onSuccess: haptics.confirm, onError: haptics.reject })}
+          accessibilityHint="Tells this Circle’s owners and admins, so they can find out whose it is or block it on the router"
+        />
+      ) : null}
+      {report.isError || block.isError ? (
+        <Text role="footnote" color="red" accessibilityRole="alert">
+          {(report.error ?? block.error)?.message}
+        </Text>
+      ) : null}
+      <BlockSheet deviceId={blockOpen ? d.id : null} siteId={siteId} canManage={canManage} onClose={() => setBlockOpen(false)} />
     </>
   );
 }
@@ -534,6 +611,7 @@ const useStyles = makeStyles(({ colors }) => ({
     paddingVertical: space.s2 + 2,
   },
   factValue: { flex: 1 },
+  blockState: { flexDirection: 'row', alignItems: 'center', gap: space.s3, paddingHorizontal: space.s4 },
   hairline: {
     position: 'absolute',
     top: 0,
