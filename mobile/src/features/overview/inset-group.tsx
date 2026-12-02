@@ -19,6 +19,7 @@ export function InsetGroup({
   header,
   end,
   endLink,
+  info,
   footer,
   inset = space.s4,
   onSheet,
@@ -28,6 +29,8 @@ export function InsetGroup({
   /** A short word on the right of the header: a count, "devices online". */
   end?: string;
   endLink?: boolean;
+  /** An InfoButton beside the header. */
+  info?: ReactNode;
   footer?: string;
   /** Where the hairline starts: the row text's left edge. */
   inset?: number;
@@ -39,7 +42,7 @@ export function InsetGroup({
   return (
     <View style={styles.section}>
       {header ? (
-        <SectionLabel end={end} endLink={endLink}>
+        <SectionLabel end={end} endLink={endLink} info={info}>
           {header}
         </SectionLabel>
       ) : null}

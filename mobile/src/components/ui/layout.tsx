@@ -24,13 +24,27 @@ export function Card({ children, style }: { children: ReactNode; style?: StylePr
  * A section header (iOS): footnote in the secondary colour, with more space above than below.
  * `end` sits on the right; `endLink` tints it, as the visible cue that the header opens something.
  */
-export function SectionLabel({ children, end, endLink }: { children: string; end?: string; endLink?: boolean }) {
+export function SectionLabel({
+  children,
+  end,
+  endLink,
+  info,
+}: {
+  children: string;
+  end?: string;
+  endLink?: boolean;
+  /** An InfoButton beside the header, for what a long footer used to say. */
+  info?: ReactNode;
+}) {
   const styles = useStyles();
   return (
     <View style={styles.label}>
-      <Text role="footnote" color="text2">
-        {children}
-      </Text>
+      <View style={styles.title}>
+        <Text role="footnote" color="text2">
+          {children}
+        </Text>
+        {info}
+      </View>
       {end ? (
         <Text role="footnote" color={endLink ? 'tint' : 'text2'}>
           {end}
@@ -55,4 +69,5 @@ const useStyles = makeStyles(({ colors }) => ({
     marginBottom: -space.s1,
     paddingHorizontal: space.s4,
   },
+  title: { flexDirection: 'row', alignItems: 'center', gap: space.s2 },
 }));

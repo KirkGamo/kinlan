@@ -4,7 +4,7 @@ import { Pressable, View, type LayoutChangeEvent } from 'react-native';
 
 import type { SiteSummary } from '@/api/circles';
 import type { Device, Member } from '@/api/overview';
-import { Card, Icon, Text, type IconName } from '@/components/ui';
+import { Card, Icon, InfoButton, Text, type IconName } from '@/components/ui';
 import { haptics } from '@/haptics';
 import { useNow } from '@/hooks/use-now';
 import { makeStyles, radius, space, touch, useTheme } from '@/theme';
@@ -132,7 +132,7 @@ export function DeviceMap({
           onPress={toggleProblems}
         />
       </View>
-      <View onLayout={onLayout}>
+      <View onLayout={onLayout} accessibilityLabel={summaryLabel} accessibilityRole="summary">
         {width ? (
           <MapView
             ref={map}
@@ -156,15 +156,31 @@ export function DeviceMap({
         )}
       </View>
       <MapLegend stale={stale} />
-      <Text role="footnote" color="text2" accessibilityLabel={summaryLabel}>
-        Pinch or double-tap to zoom, or tap an empty part to open it full screen. Tap a person to see
-        only their devices; dotted lines show whose
-        devices are whose. It shows who shares this network, not how it’s wired: KinLAN can’t tell
-        Wi-Fi from cable or see extenders.
-      </Text>
+      <View style={styles.caption}>
+        <Text role="footnote" color="text2" numberOfLines={1} shrink accessibilityLabel={MAP_HELP}>
+          Pinch to zoom · tap a person
+        </Text>
+        <InfoButton
+          topic="the map"
+          title="The network map"
+          icon="layers"
+          sentence="The map shows who shares this network, not how it’s wired."
+          bullets={[
+            'Pinch or double-tap to zoom.',
+            'Tap an empty part to open it full screen.',
+            'Tap a person to see only their devices.',
+            'Dotted lines show whose devices are whose.',
+          ]}
+          technical="KinLAN sees devices from the agent’s scans of this network, so it can’t tell Wi-Fi from cable or see extenders and switches between them."
+        />
+      </View>
     </Card>
   );
 }
+
+/** Everything the map card's one-line caption leaves to its info button, for screen readers. */
+const MAP_HELP =
+  'Pinch or double-tap to zoom, or tap an empty part to open it full screen. Tap a person to see only their devices; dotted lines show whose devices are whose. It shows who shares this network, not how it’s wired: KinLAN can’t tell Wi-Fi from cable or see extenders.';
 
 export function ToolButton({
   icon,
@@ -205,6 +221,7 @@ const useStyles = makeStyles(({ colors }) => ({
   card: { paddingHorizontal: space.s3, gap: space.s3 },
   placeholder: { height: touch.min * 6 },
   toolbar: { flexDirection: 'row', flexWrap: 'wrap', gap: space.s2 },
+  caption: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.s2 },
   tool: {
     minHeight: 34,
     paddingHorizontal: space.s3,

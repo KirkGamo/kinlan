@@ -11,6 +11,7 @@ export { Field, FieldGroup, type FieldProps, type FieldSurface } from './field';
 export { FormScreen } from './form-screen';
 export { StatusChip, type ChipTone } from './status-chip';
 export { Sheet, type Detent } from './sheet';
+export { ExplainSheet, InfoButton, type ExplainContent } from './explain-sheet';
 export { Chips, Segmented } from './choice';
 export { SegmentedControl } from './segmented-control';
 export { SearchField } from './search-field';

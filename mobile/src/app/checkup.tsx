@@ -5,7 +5,7 @@ import { View } from 'react-native';
 import { useCheckup, useRunSecurityCheck, type CheckupItem } from '@/api/checkup';
 import { useSiteSummary, useSites } from '@/api/circles';
 import { canManage as manages, useCurrentCircle } from '@/api/selection';
-import { Button, Card, ErrorCard, GroupedSection, Loader, Row, StatusChip, Text } from '@/components/ui';
+import { Button, Card, ErrorCard, GroupedSection, InfoButton, Loader, Row, StatusChip, Text } from '@/components/ui';
 import { BlockSheet } from '@/features/checkup/block-sheet';
 import { CheckupItemSheet } from '@/features/checkup/item-sheet';
 import { itemMeta, split } from '@/features/checkup/model';
@@ -138,7 +138,22 @@ export default function CheckupScreen() {
     <PushedPage>
       {head}
       <View style={styles.progress} accessibilityLiveRegion="polite">
-        <Text role="headline" tabular>{`${data.done} of ${data.total} done`}</Text>
+        <View style={styles.progressLine}>
+          <Text role="headline" tabular>{`${data.done} of ${data.total} done`}</Text>
+          <InfoButton
+            topic="the Security Checkup"
+            title="Security Checkup"
+            icon="shield"
+            sentence="A list of fixes that make this network safer."
+            bullets={[
+              'The agent confirms some items by itself; Check again runs it now and can take a minute.',
+              'Owners and admins tick the router settings by hand.',
+              'Only what the agent confirms counts in the health grade; items you tick show your progress here.',
+              'Viewers can read each step, and report a device they don’t recognise in Devices.',
+            ]}
+            technical="Check again looks for risky services, UPnP, the router’s settings page and DNS, without changing anything."
+          />
+        </View>
         <Text role="footnote" color={stale ? 'orange' : 'text2'} tabular>
           {stale
             ? 'The agent PC is offline, so the checks can’t run right now.'
@@ -166,10 +181,6 @@ export default function CheckupScreen() {
             <Text role="footnote" color="text2">
               The agent PC is offline
             </Text>
-          ) : check.running ? (
-            <Text role="footnote" color="text2">
-              The agent is checking the devices and the router. This can take a minute.
-            </Text>
           ) : null}
           {check.error && !check.running ? (
             <Text role="footnote" color="red" accessibilityRole="alert">
@@ -178,8 +189,12 @@ export default function CheckupScreen() {
           ) : null}
         </View>
       ) : (
-        <Text role="footnote" color="text2">
-          Only an owner or admin can change these. You can still read each step, and report a device you don’t recognise in Devices.
+        <Text
+          role="footnote"
+          color="text2"
+          numberOfLines={1}
+          accessibilityLabel="Only an owner or admin can change these. You can still read each step, and report a device you don’t recognise in Devices.">
+          Only owners and admins can change these
         </Text>
       )}
 
@@ -192,9 +207,6 @@ export default function CheckupScreen() {
           </Text>
         </Card>
       ) : null}
-      <Text role="footnote" color="text2">
-        Only what the agent confirms counts in the health grade. Items you tick show your progress here.
-      </Text>
 
       <CheckupItemSheet
         item={item}
@@ -213,6 +225,7 @@ export default function CheckupScreen() {
 const useStyles = makeStyles(() => ({
   head: { gap: space.s1, paddingTop: space.s2 },
   progress: { gap: space.s1 },
+  progressLine: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.s2 },
   check: { gap: space.s2 },
   loading: { minHeight: size.loading * 2, alignItems: 'center', justifyContent: 'center' },
   empty: { gap: space.s3, paddingVertical: space.s5 },

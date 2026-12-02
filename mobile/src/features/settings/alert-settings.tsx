@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { Switch, View } from 'react-native';
 
 import { useUpdateAlertSettings, type AlertSettings } from '@/api/settings';
-import { SegmentedControl, Text } from '@/components/ui';
+import { InfoButton, SegmentedControl, Text } from '@/components/ui';
 import { haptics } from '@/haptics';
 import { makeStyles, space, touch, useTheme } from '@/theme';
 
@@ -56,7 +56,8 @@ export function Thresholds({ siteId, siteName, value, manage }: { siteId: string
     {
       key: 'latency',
       title: 'Slow internet',
-      hint: 'Alert when internet replies average more than this for 5 minutes.',
+      hint: 'Average over 5 minutes',
+      full: 'Alert when internet replies average more than this for 5 minutes.',
       label: 'Slow internet threshold',
       options: withCurrent(LATENCY, value.latency_ms, (v) => `${v} ms`),
       current: String(Math.round(value.latency_ms)),
@@ -66,7 +67,8 @@ export function Thresholds({ siteId, siteName, value, manage }: { siteId: string
     {
       key: 'loss',
       title: 'Lost data',
-      hint: 'Alert when more than this share of pings gets no reply.',
+      hint: 'Share of pings with no reply',
+      full: 'Alert when more than this share of pings gets no reply.',
       label: 'Lost data threshold',
       options: withCurrent(LOSS, value.loss_pct, (v) => `${v}%`),
       current: String(Math.round(value.loss_pct)),
@@ -76,7 +78,8 @@ export function Thresholds({ siteId, siteName, value, manage }: { siteId: string
     {
       key: 'offline',
       title: 'Unreachable after',
-      hint: 'How long the agent can be silent before the site counts as down.',
+      hint: 'Agent silent this long',
+      full: 'How long the agent can be silent before the site counts as down.',
       label: 'Unreachable after',
       options: withCurrent(OFFLINE, value.offline_seconds, (v) => `${Math.round(v / 60)} min`),
       current: String(Math.round(value.offline_seconds)),
@@ -88,6 +91,15 @@ export function Thresholds({ siteId, siteName, value, manage }: { siteId: string
     <>
       <InsetGroup
         header={`Alerts for ${siteName}`}
+        info={
+          <InfoButton
+            topic="alert settings"
+            title="Alert settings"
+            icon="bell"
+            sentence={manage ? 'These settings apply to everyone in the Circle.' : 'Owners and admins change these for everyone in the Circle.'}
+            bullets={[...rows.map((r) => `${r.title}: ${r.full}`), `New devices: ${NEW_DEVICE_FULL}`]}
+          />
+        }
         footer={manage ? 'Applies to everyone in the Circle.' : 'Owners and admins change these.'}>
         {rows.map((r) =>
           manage ? (
@@ -100,7 +112,7 @@ export function Thresholds({ siteId, siteName, value, manage }: { siteId: string
         )}
         <ListRow
           title="New devices"
-          subtitle="Alert when a device joins that wasn’t there at the first scan."
+          subtitle="Joins after the first scan"
           end={
             <KinSwitch
               value={value.notify_new_device}
@@ -123,12 +135,14 @@ export function Thresholds({ siteId, siteName, value, manage }: { siteId: string
   );
 }
 
+const NEW_DEVICE_FULL = 'Alert when a device joins that wasn’t there at the first scan.';
+
 function ThresholdRow({ title, hint, children }: { title: string; hint: string; children: ReactNode }) {
   const styles = useStyles();
   return (
     <View style={styles.threshold}>
       <Text role="body">{title}</Text>
-      <Text role="footnote" color="text2">
+      <Text role="footnote" color="text2" numberOfLines={1}>
         {hint}
       </Text>
       <View style={styles.control}>{children}</View>
