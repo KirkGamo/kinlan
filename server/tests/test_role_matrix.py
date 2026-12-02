@@ -2,6 +2,8 @@
 viewer of the same Circle (issue #94). Each case builds a fresh Circle, so destructive actions
 (removing a member, deleting the Circle) can't affect the others."""
 
+from datetime import UTC, datetime, timedelta
+
 import pytest
 
 from tests.agent_fixtures import PC, PHONE, ROUTER, batch, pair, scan
@@ -77,11 +79,22 @@ def edit_devices_and_alerts(c, w, h):
         c.patch(f"{API}/devices/{w['device']}", json={"custom_name": "Lab router"}, headers=h),
         c.patch(f"{API}/devices/{w['device']}", json={"trusted": True}, headers=h),
         c.post(f"{API}/alerts/{w['alert']}/ack", headers=h),
+        c.post(f"{API}/sites/{w['site']}/alerts/ack", json={"ids": [w["alert"]]}, headers=h),
         c.post(
             f"{API}/sites/{w['site']}/devices/review",
             json={"device_ids": [w["device"]], "trusted": True},
             headers=h,
         ),
+    ]
+
+
+def mute_own_alerts(c, w, h):
+    """Your own push switches and mutes in the Circle."""
+    url = f"{API}/circles/{w['circle']}/notifications"
+    until = (datetime.now(UTC) + timedelta(hours=24)).isoformat()
+    return [
+        c.patch(url, json={"mute": {"kind": "speed", "until": until}}, headers=h),
+        c.patch(url, json={"unmute": "speed"}, headers=h),
     ]
 
 
@@ -120,6 +133,7 @@ MATRIX = [
     ("view the Checkup, report a device", use_checkup, {OWNER, ADMIN, VIEWER}),
     ("tick Checkup items, record a block", fix_checkup, {OWNER, ADMIN}),
     ("rename devices, mark trusted, acknowledge", edit_devices_and_alerts, {OWNER, ADMIN}),
+    ("mute your own alerts", mute_own_alerts, {OWNER, ADMIN, VIEWER}),
     ("create sites, pairing codes, thresholds", manage_sites, {OWNER, ADMIN}),
     ("invite, change roles, remove members", manage_members, {OWNER}),
     ("delete the Circle", delete_circle, {OWNER}),

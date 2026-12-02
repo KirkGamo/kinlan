@@ -7,12 +7,14 @@ import { useSites, type Circle, type Role, type Site } from '@/api/circles';
 import { useMembers, type Member } from '@/api/overview';
 import { useRefreshOnFocus } from '@/api/use-refresh-on-focus';
 import { canManage, selectCircle, selectSite, useCurrentCircle, useSelectedSite } from '@/api/selection';
-import { pushSupported, useNotificationSwitches, useUpdateNotificationSwitches, type NotificationSwitches } from '@/api/push';
+import type { AlertKind } from '@/api/alerts';
+import { pushSupported, useNotificationSwitches, useUpdateNotificationSwitches, type PushSwitch } from '@/api/push';
 import { useMe, useSession } from '@/api/session';
 import { useAlertSettings, useDeleteAccount, useRemoveMember } from '@/api/settings';
 import { Button, Card, ErrorCard, Loader, Mark, Screen, StatusChip, Text, Wordmark } from '@/components/ui';
 import { ROLE_WORD } from '@/features/account/account-sheet';
 import { Avatar } from '@/features/account/avatar';
+import { mutedUntil } from '@/features/alerts/model';
 import { SITE_STATUS, siteStatusLine } from '@/features/overview/site-header';
 import { KinSwitch, Thresholds } from '@/features/settings/alert-settings';
 import { InsetGroup, ListRow } from '@/features/settings/inset-list';
@@ -250,11 +252,11 @@ function AlertsSection({ circle }: { circle: Circle }) {
 
 // ---------------------------------------------------------------- push switches (yours)
 
-const PUSH_ROWS: { key: keyof NotificationSwitches; title: string; hint: string }[] = [
-  { key: 'outages', title: 'Outages', hint: 'A site goes down, or comes back online.' },
-  { key: 'new_devices', title: 'New devices', hint: 'Someone new joins a network, or a member doesn’t recognise a device.' },
-  { key: 'security', title: 'Risky open ports', hint: 'A device has a service open that it shouldn’t.' },
-  { key: 'performance', title: 'Slow internet and lost data', hint: 'Off by default: these stay in the Alerts tab.' },
+const PUSH_ROWS: { key: PushSwitch; kind: AlertKind; title: string; hint: string }[] = [
+  { key: 'outages', kind: 'internet', title: 'Outages', hint: 'A site goes down, or comes back online.' },
+  { key: 'new_devices', kind: 'devices', title: 'New devices', hint: 'Someone new joins a network, or a member doesn’t recognise a device.' },
+  { key: 'security', kind: 'security', title: 'Risky open ports', hint: 'A device has a service open that it shouldn’t.' },
+  { key: 'performance', kind: 'speed', title: 'Slow internet and lost data', hint: 'Off by default: these stay in the Alerts tab.' },
 ];
 
 /** Each member's own push switches for this Circle; any role can change their own. */
@@ -282,24 +284,46 @@ function PushSection({ circle }: { circle: Circle }) {
   return (
     <>
       <InsetGroup header="Push notifications" footer="Just you: everyone in the Circle picks their own.">
-        {PUSH_ROWS.map((row) => (
-          <ListRow
-            key={row.key}
-            title={row.title}
-            subtitle={row.hint}
-            end={
-              <KinSwitch
-                value={switches.data[row.key]}
+        {PUSH_ROWS.flatMap((row) => {
+          const until = switches.data.muted_until?.[row.kind];
+          const rows = [
+            <ListRow
+              key={row.key}
+              title={row.title}
+              subtitle={row.hint}
+              end={
+                <KinSwitch
+                  value={switches.data[row.key]}
+                  disabled={update.isPending}
+                  onValueChange={(v) => {
+                    haptics.toggle(v);
+                    update.mutate({ [row.key]: v });
+                  }}
+                  accessibilityLabel={`Push for ${row.title.toLowerCase()}`}
+                />
+              }
+            />,
+          ];
+          // A mute from an alert's menu: the alerts still list, the phone stays quiet until then.
+          if (until && switches.data[row.key]) {
+            rows.push(
+              <ListRow
+                key={`${row.key}-muted`}
+                title={mutedUntil(until)}
+                subtitle={`${row.title}: no notifications until then`}
+                end={
+                  <Text role="body" color="tint">
+                    Unmute
+                  </Text>
+                }
                 disabled={update.isPending}
-                onValueChange={(v) => {
-                  haptics.toggle(v);
-                  update.mutate({ [row.key]: v });
-                }}
-                accessibilityLabel={`Push for ${row.title.toLowerCase()}`}
-              />
-            }
-          />
-        ))}
+                onPress={() => update.mutate({ unmute: row.kind }, { onSuccess: () => haptics.confirm() })}
+                accessibilityLabel={`${row.title}: ${mutedUntil(until)}. Unmute`}
+              />,
+            );
+          }
+          return rows;
+        })}
       </InsetGroup>
       {update.isError ? (
         <Text role="footnote" color="red" accessibilityRole="alert">

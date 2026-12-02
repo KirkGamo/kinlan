@@ -5,8 +5,17 @@ from datetime import datetime
 from typing import Annotated, Literal
 from zoneinfo import available_timezones
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, StringConstraints, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    EmailStr,
+    Field,
+    StringConstraints,
+    computed_field,
+    field_validator,
+)
 
+from app.alerts import AlertKind, kind_of
 from app.models import Role, SiteStatus
 
 Password = Annotated[str, StringConstraints(min_length=8, max_length=128)]
@@ -224,10 +233,34 @@ class AlertOut(BaseModel):
     acked_by: uuid.UUID | None
     resolved_at: datetime | None
 
+    @computed_field(description="internet, speed, devices or security: the Alerts filter")
+    @property
+    def kind(self) -> AlertKind | None:
+        return kind_of(self.type)
+
+
+class AlertCounts(BaseModel):
+    """Open alerts (not acknowledged, not resolved) by kind, whatever the list's filters."""
+
+    all: int
+    internet: int
+    speed: int
+    devices: int
+    security: int
+
 
 class AlertList(BaseModel):
     items: list[AlertOut]
     next_cursor: str | None = None
+    counts: AlertCounts
+
+
+class AlertAckIn(BaseModel):
+    ids: list[uuid.UUID] = Field(min_length=1, max_length=200)
+
+
+class AlertAckOut(BaseModel):
+    acked: int = Field(description="How many open alerts this call acknowledged")
 
 
 class AlertSettingsOut(BaseModel):

@@ -79,6 +79,8 @@ export const GLYPHS = {
   // Status
   checkmark: { outline: [s(CHECK)] },
   dot: { outline: [f(circle(12, 12, 5))] },
+  /** More options: an alert's menu. */
+  ellipsis: { outline: [f(circle(5.5, 12, 1.75)), f(circle(12, 12, 1.75)), f(circle(18.5, 12, 1.75))] },
   warning: {
     outline: [s('M10.27 4.25 2.7 17.5a2 2 0 0 0 1.73 3h15.14a2 2 0 0 0 1.73-3L13.73 4.25a2 2 0 0 0-3.46 0Z'), s('M12 9.25v4.25'), s('M12 17h.01')],
   },

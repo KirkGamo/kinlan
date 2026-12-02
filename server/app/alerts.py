@@ -12,6 +12,9 @@ Rules run during ingest and in the 1-minute heartbeat job:
 | risky_port   | a risky port found open on a device                | critical for FTP/Telnet |
 | device_reported | a member doesn't recognise a device (one per open report) | warning     |
 
+Each type belongs to one of four kinds, the Alerts tab's filters and the push switches and mutes
+(:data:`KIND_OF`, the only place that mapping lives).
+
 Duplicate suppression: an alert of the same type for the same site and subject doesn't fire
 again within 30 minutes while it's still open. Copy follows docs/design/brand.md (voice).
 Phones hear about new alerts from the push job (app/push.py), which sends every alert not
@@ -22,6 +25,7 @@ from __future__ import annotations
 
 import logging
 from datetime import UTC, datetime, timedelta
+from typing import Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sqlalchemy import func, select, update
@@ -55,6 +59,27 @@ SERVICE_WORDS = {
     3389: ("Remote desktop (RDP)", "remote desktop (RDP)"),
     5900: ("Screen sharing (VNC)", "screen sharing (VNC)"),
 }
+
+
+AlertKind = Literal["internet", "speed", "devices", "security"]
+KINDS: tuple[AlertKind, ...] = ("internet", "speed", "devices", "security")
+KIND_OF: dict[str, AlertKind] = {
+    "unreachable": "internet",
+    "back_online": "internet",
+    "high_latency": "speed",
+    "packet_loss": "speed",
+    "new_device": "devices",
+    "device_reported": "devices",  # resolved by reviewing the device, not by acknowledging
+    "risky_port": "security",
+}
+
+
+def kind_of(type_: str) -> AlertKind | None:
+    return KIND_OF.get(type_)
+
+
+def types_of(kind: AlertKind) -> list[str]:
+    return [t for t, k in KIND_OF.items() if k == kind]
 
 
 def notify(alert: Alert) -> None:

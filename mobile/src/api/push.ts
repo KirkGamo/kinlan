@@ -12,6 +12,7 @@ import { Platform } from 'react-native';
 
 import { palettes } from '@/theme';
 
+import type { AlertKind } from './alerts';
 import { api } from './client';
 import { keys } from './keys';
 
@@ -83,11 +84,14 @@ export async function unregisterPush(): Promise<void> {
   await api(`/push-tokens/${encodeURIComponent(token)}`, { method: 'DELETE' }).catch(() => undefined);
 }
 
-export type NotificationSwitches = {
-  outages: boolean;
-  new_devices: boolean;
-  security: boolean;
-  performance: boolean;
+export type PushSwitch = 'outages' | 'new_devices' | 'security' | 'performance';
+export type NotificationSwitches = Record<PushSwitch, boolean> & {
+  /** When each kind may buzz again (ISO time); null when it isn't muted. */
+  muted_until: Record<AlertKind, string | null>;
+};
+export type NotificationPatch = Partial<Record<PushSwitch, boolean>> & {
+  mute?: { kind: AlertKind; until: string };
+  unmute?: AlertKind;
 };
 
 export function useNotificationSwitches(circleId: string | undefined) {
@@ -101,7 +105,7 @@ export function useNotificationSwitches(circleId: string | undefined) {
 export function useUpdateNotificationSwitches(circleId: string) {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (patch: Partial<NotificationSwitches>) =>
+    mutationFn: (patch: NotificationPatch) =>
       api<NotificationSwitches>(`/circles/${circleId}/notifications`, { method: 'PATCH', body: patch }),
     onSuccess: (data) => client.setQueryData(keys.notifications(circleId), data),
   });
