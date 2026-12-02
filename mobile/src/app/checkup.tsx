@@ -38,15 +38,18 @@ export default function CheckupScreen() {
   const [blockId, setBlockId] = useState<string | null>(null);
 
   // Once per "Check again": refresh what it changed, and say how it went.
-  const { status, refresh } = check;
+  // Keyed by the command, so every run refreshes once when it finishes, not only the first.
+  const { status, refresh, commandId } = check;
   const reported = useRef<string | undefined>(undefined);
   useEffect(() => {
-    if (!status || status === reported.current || (status !== 'done' && status !== 'failed' && status !== 'expired')) return;
-    reported.current = status;
+    if (!commandId || (status !== 'done' && status !== 'failed' && status !== 'expired')) return;
+    const key = `${commandId}:${status}`;
+    if (key === reported.current) return;
+    reported.current = key;
     refresh();
     if (status === 'done') haptics.confirm();
     else haptics.reject();
-  }, [status, refresh]);
+  }, [commandId, status, refresh]);
 
   const openDevice = (deviceId: string) => {
     setOpenKey(null);

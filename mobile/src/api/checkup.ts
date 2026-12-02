@@ -110,6 +110,8 @@ export function useRunSecurityCheck(siteId: string) {
   const finished = status === 'done' || status === 'failed' || status === 'expired';
   return {
     run: () => start.mutate(undefined),
+    /** This run's command, so a screen can react once per run. */
+    commandId: start.data?.id ?? null,
     running: start.isPending || (start.isSuccess && !finished),
     status,
     /** Why it didn't finish, or why it couldn't start. */
